@@ -9,6 +9,12 @@
 
 </div>
 
+## Problem statement
+
+Local shops in Indore lose customers to quick-commerce apps because they have no way to take orders online
+and no delivery fleet. Customers who would happily buy from the shop next door end up ordering from big
+apps instead.
+
 ## ✨ Highlights
 
 - Customer app: browse shops, cart, cash on delivery, UPI or card, live delivery map
@@ -129,6 +135,19 @@ With `NODE_ENV=production` all three switches default **off**. The server refuse
 - There's no admin panel yet, so shop onboarding means inserting into `stores` (or editing the seed). Use the ops API for flagged orders.
 - Push notifications (FCM) for customers with the app closed.
 
+## Tech stack
+
+TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay and PhonePe
+(payments), Vitest.
+
+## Limitations and future work
+
+- MVP build: demo switches (OTP 1234, no real charges, simulated riders) are on outside production.
+- Rider app is a web flow; a native rider app with background GPS is the next step.
+
+
 ---
 
 <div align="center"><sub>Built by <a href="https://github.com/Mokshitsharma">Mokshit Sharma</a> · <a href="https://mokshitsharma27.vercel.app/">Portfolio</a> · <a href="https://www.linkedin.com/in/mokshit-sharma-75b5ab305">LinkedIn</a></sub></div>
+
+<!-- 8-layer -->
