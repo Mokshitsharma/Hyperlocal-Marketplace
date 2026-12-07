@@ -138,7 +138,7 @@ With `NODE_ENV=production` all three switches default **off**. The server refuse
 ## Tech stack
 
 TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay and PhonePe
-(payments), Vitest.
+(payments), Node test runner (tsx --test).
 
 ## Limitations and future work
 
