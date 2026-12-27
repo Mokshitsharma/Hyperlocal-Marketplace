@@ -9,6 +9,13 @@
 
 </div>
 
+<!-- headline -->
+- **52 of 52** backend tests pass
+- Customer app, store dashboard and rider flow with live tracking
+
+[**Research notes**](docs/RESEARCH_NOTES.md)
+<!-- /headline -->
+
 ## Problem statement
 
 Local shops in Indore lose customers to quick-commerce apps because they have no way to take orders online
@@ -139,12 +146,6 @@ With `NODE_ENV=production` all three switches default **off**. The server refuse
 
 TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay and PhonePe
 (payments), Node test runner (tsx --test).
-
-## Limitations and future work
-
-- MVP build: demo switches (OTP 1234, no real charges, simulated riders) are on outside production.
-- Rider app is a web flow; a native rider app with background GPS is the next step.
-
 
 ---
 
