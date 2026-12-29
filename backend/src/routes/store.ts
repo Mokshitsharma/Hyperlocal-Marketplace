@@ -1,21 +1,23 @@
 import { Router } from 'express';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireRole } from '../auth.js';
-import { db, getDriver, getProduct, getStore, newId, now, toOrder, toProduct } from '../db.js';
+import { db, schema } from '../db/index.js';
+import { getDriver, getProduct, getStore, isUuid } from '../db/queries.js';
 import { CATEGORIES } from '../domain/catalog.js';
 import { OrderError, storeAccept, storeMarkReady, storeReject } from '../services/orders.js';
 
 export const storeRouter = Router();
 storeRouter.use(requireRole('store'));
 
-type Row = Record<string, unknown>;
+const { products: P, orders: O } = schema;
 
-storeRouter.get('/me', (req, res) => res.json(getStore(req.auth!.sub)));
+storeRouter.get('/me', async (req, res) => res.json(await getStore(req.auth!.sub)));
 
-storeRouter.patch('/me', (req, res) => {
+storeRouter.patch('/me', async (req, res) => {
   const { is_open } = z.object({ is_open: z.boolean() }).parse(req.body);
-  db.prepare('UPDATE stores SET is_open = ? WHERE id = ?').run(is_open ? 1 : 0, req.auth!.sub);
-  res.json(getStore(req.auth!.sub));
+  await db.update(schema.stores).set({ is_open }).where(eq(schema.stores.id, req.auth!.sub));
+  res.json(await getStore(req.auth!.sub));
 });
 
 // ---- products ----
@@ -32,85 +34,81 @@ const productBody = z.object({
   is_active: z.boolean().default(true),
 });
 
-function ownProduct(storeId: string, id: string) {
-  const p = getProduct(id);
+async function ownProduct(storeId: string, id: string) {
+  const p = isUuid(id) ? await getProduct(id) : undefined;
   if (!p || p.store_id !== storeId) throw new OrderError('Product not found', 404);
   return p;
 }
 
-storeRouter.get('/products', (req, res) => {
-  const rows = db.prepare('SELECT * FROM products WHERE store_id = ? ORDER BY created_at DESC').all(req.auth!.sub) as Row[];
-  res.json(rows.map(toProduct));
+storeRouter.get('/products', async (req, res) => {
+  res.json(await db.select().from(P).where(eq(P.store_id, req.auth!.sub)).orderBy(desc(P.created_at)));
 });
 
-storeRouter.post('/products', (req, res) => {
-  const b = productBody.parse(req.body);
-  const id = newId();
-  db.prepare(
-    `INSERT INTO products (id, store_id, name, description, image_urls, price, mrp, unit, stock_qty, category, is_active, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, req.auth!.sub, b.name, b.description, JSON.stringify(b.image_urls), b.price, b.mrp, b.unit, b.stock_qty, b.category, b.is_active ? 1 : 0, now());
-  res.status(201).json(getProduct(id));
+storeRouter.post('/products', async (req, res) => {
+  const [p] = await db.insert(P).values({ ...productBody.parse(req.body), store_id: req.auth!.sub }).returning();
+  res.status(201).json(p);
 });
 
-storeRouter.patch('/products/:id', (req, res) => {
-  ownProduct(req.auth!.sub, req.params.id);
-  const b = productBody.partial().parse(req.body);
-  const fields: Record<string, string | number | null> = {};
-  for (const [k, v] of Object.entries(b)) {
-    if (v === undefined) continue;
-    fields[k] = k === 'image_urls' ? JSON.stringify(v) : typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number | null);
-  }
-  const keys = Object.keys(fields);
-  if (keys.length) {
-    db.prepare(`UPDATE products SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(fields), req.params.id);
-  }
-  res.json(getProduct(req.params.id));
+storeRouter.patch('/products/:id', async (req, res) => {
+  await ownProduct(req.auth!.sub, req.params.id);
+  const patch = Object.fromEntries(Object.entries(productBody.partial().parse(req.body)).filter(([, v]) => v !== undefined));
+  if (!Object.keys(patch).length) return res.json(await getProduct(req.params.id));
+  const [p] = await db.update(P).set(patch).where(eq(P.id, req.params.id)).returning();
+  res.json(p);
 });
 
-storeRouter.delete('/products/:id', (req, res) => {
-  ownProduct(req.auth!.sub, req.params.id);
+storeRouter.delete('/products/:id', async (req, res) => {
+  await ownProduct(req.auth!.sub, req.params.id);
   // Soft delete: past orders still reference the product.
-  db.prepare('UPDATE products SET is_active = 0 WHERE id = ?').run(req.params.id);
+  await db.update(P).set({ is_active: false }).where(eq(P.id, req.params.id));
   res.json({ ok: true });
 });
 
 // ---- orders ----
 
-storeRouter.get('/orders', (req, res) => {
-  const scope = req.query.scope === 'past' ? 'past' : 'active';
-  const cond = scope === 'active' ? "status IN ('placed', 'store_confirmed')" : "status IN ('picked_up', 'on_the_way', 'delivered', 'cancelled')";
-  const rows = db
-    .prepare(`SELECT * FROM orders WHERE store_id = ? AND ${cond} ORDER BY placed_at DESC LIMIT 100`)
-    .all(req.auth!.sub) as Row[];
-  res.json(
-    rows.map((r) => {
-      const o = toOrder(r);
-      return { ...o, driver: o.driver_id ? getDriver(o.driver_id) : null };
-    }),
-  );
+storeRouter.get('/orders', async (req, res) => {
+  const active = req.query.scope !== 'past';
+  const statuses = active ? (['placed', 'store_confirmed'] as const) : (['picked_up', 'on_the_way', 'delivered', 'cancelled'] as const);
+  const rows = await db
+    .select()
+    .from(O)
+    .where(and(eq(O.store_id, req.auth!.sub), inArray(O.status, [...statuses])))
+    .orderBy(desc(O.placed_at))
+    .limit(100);
+  res.json(await Promise.all(rows.map(async (o) => ({ ...o, driver: o.driver_id ? await getDriver(o.driver_id) : null }))));
 });
 
-storeRouter.post('/orders/:id/accept', async (req, res) => res.json(await storeAccept(req.auth!.sub, req.params.id)));
+const orderId = (s: string) => {
+  if (!isUuid(s)) throw new OrderError('Order not found', 404);
+  return s;
+};
 
-storeRouter.post('/orders/:id/reject', (req, res) => {
+storeRouter.post('/orders/:id/accept', async (req, res) => res.json(await storeAccept(req.auth!.sub, orderId(req.params.id))));
+
+storeRouter.post('/orders/:id/reject', async (req, res) => {
   const { reason } = z.object({ reason: z.string().max(120).optional() }).parse(req.body ?? {});
-  res.json(storeReject(req.auth!.sub, req.params.id, reason));
+  res.json(await storeReject(req.auth!.sub, orderId(req.params.id), reason));
 });
 
-storeRouter.post('/orders/:id/ready', (req, res) => res.json(storeMarkReady(req.auth!.sub, req.params.id)));
+storeRouter.post('/orders/:id/ready', async (req, res) => res.json(await storeMarkReady(req.auth!.sub, orderId(req.params.id))));
 
 // ---- earnings ----
 
-storeRouter.get('/earnings', (req, res) => {
-  const store = getStore(req.auth!.sub)!;
-  const rows = db
-    .prepare(
-      `SELECT substr(delivered_at, 1, 10) AS day, COUNT(*) AS orders, SUM(subtotal) AS gross
-       FROM orders WHERE store_id = ? AND status = 'delivered'
-       GROUP BY day ORDER BY day DESC LIMIT 30`,
-    )
-    .all(store.id) as { day: string; orders: number; gross: number }[];
+/**
+ * Payouts count only delivered orders whose money was actually captured
+ * (UPI/card captured at checkout, COD collected by the rider on delivery).
+ * Refunded or uncaptured orders never reach a payout.
+ */
+storeRouter.get('/earnings', async (req, res) => {
+  const store = (await getStore(req.auth!.sub))!;
+  const day = sql<string>`to_char(${O.delivered_at} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`;
+  const rows = await db
+    .select({ day, orders: sql<number>`count(*)::int`, gross: sql<number>`sum(${O.subtotal})::int` })
+    .from(O)
+    .where(and(eq(O.store_id, store.id), eq(O.status, 'delivered'), eq(O.payment_status, 'paid'), gt(O.amount_captured, 0)))
+    .groupBy(day)
+    .orderBy(desc(day))
+    .limit(30);
   const days = rows.map((r) => {
     const commission = Math.round(r.gross * store.commission_rate);
     return { ...r, commission, net: r.gross - commission };

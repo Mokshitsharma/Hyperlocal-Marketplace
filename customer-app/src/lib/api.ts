@@ -66,8 +66,10 @@ export interface Order {
   total: number;
   status: OrderStatus;
   payment_method: string;
-  payment_status: 'pending' | 'paid' | 'refunded';
+  payment_status: 'pending' | 'paid' | 'refund_pending' | 'refunded';
   driver_id: string | null;
+  dispatch_status: 'not_started' | 'searching' | 'assigned' | 'escalated';
+  needs_review: boolean;
   delivery_address: Address;
   eta: string | null;
   placed_at: string;
@@ -85,6 +87,9 @@ export interface AppConfig {
   categories: { id: string; name: string; emoji: string }[];
   areas: { name: string; lat: number; lng: number }[];
   payment_methods: { id: 'upi' | 'card' | 'cod'; label: string; hint: string }[];
+  payment_provider: 'razorpay' | 'demo';
+  otp_length: number;
+  auth_demo_mode: boolean;
   delivery_fee: number;
   free_delivery_above: number;
   platform_fee: number;
@@ -132,5 +137,13 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);
   return data as T;
 }
+
+export type ClientPayment =
+  | { provider: 'razorpay'; key_id: string; gateway_order_id: string; amount_paise: number; currency: 'INR' }
+  | { provider: 'demo'; gateway_order_id: string };
+
+export type CheckoutResult =
+  | { kind: 'order'; order: Order }
+  | { kind: 'payment'; checkout_id: string; amount: number; payment: ClientPayment };
 
 export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;

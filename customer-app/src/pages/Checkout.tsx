@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { AddressForm } from '../components/AddressForm';
 import { ProductArt, SlaStamp, TopBar } from '../components/ui';
-import { api, rupees, type Order } from '../lib/api';
+import { api, rupees, type CheckoutResult } from '../lib/api';
+import { PaymentCancelled, payForCheckout } from '../lib/pay';
 import { useApp } from '../lib/state';
 
 export default function Checkout() {
@@ -29,7 +30,7 @@ export default function Checkout() {
     setBusy(true);
     setError('');
     try {
-      const order = await api<Order>('/orders', {
+      const result = await api<CheckoutResult>('/checkout', {
         body: {
           store_id: cart.storeId,
           items: cart.lines.map((l) => ({ product_id: l.product.id, qty: l.qty })),
@@ -37,10 +38,15 @@ export default function Checkout() {
           payment_method: method,
         },
       });
+      // COD becomes an order straight away; UPI/card go through the payment sheet first.
+      const order =
+        result.kind === 'order'
+          ? result.order
+          : await payForCheckout(result, { name: me?.name, contact: me?.phone }, (msg) => setError(msg));
       clearCart();
       nav(`/track/${order.id}`, { replace: true });
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof PaymentCancelled ? e.message : (e as Error).message);
       setBusy(false);
     }
   }
@@ -92,7 +98,7 @@ export default function Checkout() {
             </span>
           </label>
         ))}
-        <p className="demo-note">Demo build: payments are simulated. No money moves.</p>
+        {config?.payment_provider === 'demo' && <p className="demo-note">Demo build: payments are simulated. No money moves.</p>}
       </section>
 
       <section className="block">
@@ -119,7 +125,7 @@ export default function Checkout() {
       <div className="sticky-cta">
         {error && <p className="error" role="alert">{error}</p>}
         <button className="cta" disabled={busy || !addressId} onClick={place}>
-          {busy ? 'Placing order…' : `Place order · ${rupees(total)}`}
+          {busy ? (method === 'cod' ? 'Placing order…' : 'Waiting for payment…') : method === 'cod' ? `Place order · ${rupees(total)}` : `Pay ${rupees(total)}`}
         </button>
       </div>
     </main>

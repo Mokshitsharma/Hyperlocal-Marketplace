@@ -1,42 +1,28 @@
 import { createServer } from 'node:http';
-import cors from 'cors';
-import express, { type NextFunction, type Request, type Response } from 'express';
 import { Server } from 'socket.io';
-import { ZodError } from 'zod';
+import { createApp } from './app.js';
 import { verifyToken } from './auth.js';
-import { config } from './config.js';
-import { db, getOrder } from './db.js';
-import { TransitionError } from './domain/orderStateMachine.js';
-import { authRouter } from './routes/auth.js';
-import { catalogRouter } from './routes/catalog.js';
-import { customerRouter } from './routes/customer.js';
-import { driverRouter } from './routes/driver.js';
-import { storeRouter } from './routes/store.js';
+import { checkConfig, config } from './config.js';
+import { connect, disconnect, migrate } from './db/index.js';
+import { getOrder, isUuid } from './db/queries.js';
 import { seedIfEmpty } from './seed.js';
-import { OrderError, sweepExpiredOrders } from './services/orders.js';
+import { sweepExpiredCheckouts } from './services/checkout.js';
+import { dispatchEvents, pollDriverLocations, sweepDispatch, sweepExpiredOrders } from './services/orders.js';
 import { attachIo } from './services/realtime.js';
+import { recoverInFlightOrders, watchdog } from './services/recovery.js';
+import { initServices } from './services/registry.js';
 
-seedIfEmpty();
+checkConfig();
+await connect();
+if (config.autoMigrate) await migrate();
+if (!config.isProduction) await seedIfEmpty();
 
-const app = express();
-app.use(cors({ origin: config.corsOrigins }));
-app.use(express.json());
+initServices(dispatchEvents);
 
-app.get('/api/health', (_req, res) => res.json({ ok: true }));
-app.use('/api/auth', authRouter);
-app.use('/api', catalogRouter);
-app.use('/api/store', storeRouter);
-app.use('/api/driver', driverRouter);
-app.use('/api', customerRouter); // /api/me, /api/orders — mounted last: its auth guard covers everything it sees
+// Re-attach or flag orders that were mid-delivery when the last process died.
+await recoverInFlightOrders();
 
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (err instanceof ZodError) return res.status(400).json({ error: err.issues[0]?.message ?? 'Invalid request' });
-  if (err instanceof OrderError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof TransitionError) return res.status(409).json({ error: err.message });
-  console.error(err);
-  res.status(500).json({ error: 'Something went wrong on our side. Try again.' });
-});
-
+const app = createApp();
 const server = createServer(app);
 const io = new Server(server, { cors: { origin: config.corsOrigins } });
 attachIo(io);
@@ -46,19 +32,49 @@ io.on('connection', (socket) => {
   if (!claims) return socket.disconnect(true);
   socket.join(`${claims.role}:${claims.sub}`);
 
-  socket.on('order:watch', (orderId: string) => {
-    const o = getOrder(orderId);
+  socket.on('order:watch', async (orderId: string) => {
+    if (typeof orderId !== 'string' || !isUuid(orderId)) return;
+    const o = await getOrder(orderId);
     if (o && claims.role === 'customer' && o.customer_id === claims.sub) socket.join(`order:${o.id}`);
   });
   socket.on('order:unwatch', (orderId: string) => socket.leave(`order:${orderId}`));
 });
 
-setInterval(sweepExpiredOrders, 5000);
+/** setInterval that never overlaps itself and never crashes the process. */
+function every(ms: number, name: string, fn: () => Promise<unknown>) {
+  let running = false;
+  return setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await fn();
+    } catch (e) {
+      console.error(`[${name}]`, e);
+    } finally {
+      running = false;
+    }
+  }, ms);
+}
 
-// Mock driver simulations live in memory; orders mid-ride when the server
-// restarted can't resume, so release their drivers.
-db.prepare("UPDATE drivers SET current_order_type = 'idle'").run();
+const timers = [
+  every(5_000, 'orders-sweep', sweepExpiredOrders),
+  every(5_000, 'dispatch-sweep', sweepDispatch),
+  every(30_000, 'checkout-sweep', sweepExpiredCheckouts),
+  every(60_000, 'watchdog', watchdog),
+  ...(!config.demoMode && config.fleet.locationMode === 'poll' ? [every(10_000, 'location-poll', pollDriverLocations)] : []),
+];
 
 server.listen(config.port, () => {
-  console.log(`Local Marketplace API on http://localhost:${config.port}  (demo OTP: ${config.demoOtp})`);
+  console.log(`Local Marketplace API on http://localhost:${config.port}`);
 });
+
+async function shutdown(signal: string) {
+  console.log(`[server] ${signal}: shutting down`);
+  timers.forEach(clearInterval);
+  io.close();
+  server.close();
+  await disconnect();
+  process.exit(0);
+}
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));

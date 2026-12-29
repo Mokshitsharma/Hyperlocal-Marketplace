@@ -1,7 +1,9 @@
 import { pathToFileURL } from 'node:url';
-import { db, newId, now, tx } from './db.js';
+import { sql } from 'drizzle-orm';
+import { connect, db, disconnect, migrate, schema, type DB } from './db/index.js';
 
-// Demo data: fictional Indore stores. Store owners log in with their phone + OTP 1234.
+// Demo data: fictional Indore stores. Store owners log in with their phone
+// (and the demo OTP 1234 while AUTH_DEMO_MODE is on).
 
 const STORES = [
   { key: 'lakdi', name: 'Lakdi Ghar Furnishers', area: 'Rajwada', address: '14, Kaser Bazaar, Rajwada', lat: 22.7179, lng: 75.8561, category: 'furniture', phone: '9000000001' },
@@ -53,48 +55,81 @@ const DRIVERS = [
   ['Arjun Solanki', '9111000005', 'Tempo · MP09 HB 2204', 22.6951, 75.8488],
 ] as const;
 
-export function seed() {
-  tx(() => {
-    for (const t of ['orders', 'addresses', 'customers', 'products', 'drivers', 'stores']) db.exec(`DELETE FROM ${t}`);
+export async function seed() {
+  await db.transaction(async (t) => {
+    const tx = t as unknown as DB;
+    await tx.execute(
+      sql`truncate table payment_events, checkouts, orders, addresses, customers, products, drivers, stores, otp_codes restart identity cascade`,
+    );
+    await tx.execute(sql`alter sequence order_code_seq restart with 1001`);
 
     const storeIds: Record<string, string> = {};
     for (const s of STORES) {
-      const id = newId();
-      storeIds[s.key] = id;
-      db.prepare(
-        `INSERT INTO stores (id, name, address, area, geo_lat, geo_lng, category, verified_status, owner_contact, bank_details, commission_rate, is_open)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'verified', ?, ?, 0.1, 1)`,
-      ).run(id, s.name, s.address, s.area, s.lat, s.lng, s.category, s.phone, 'HDFC ····4821');
+      const [row] = await tx
+        .insert(schema.stores)
+        .values({
+          name: s.name,
+          address: s.address,
+          area: s.area,
+          geo_lat: s.lat,
+          geo_lng: s.lng,
+          category: s.category,
+          verified_status: 'verified',
+          owner_contact: s.phone,
+          bank_details: 'HDFC ····4821',
+          commission_rate: 0.1,
+        })
+        .returning({ id: schema.stores.id });
+      storeIds[s.key] = row.id;
     }
 
-    PRODUCTS.forEach(([store, name, category, price, mrp, unit, stock, description], i) => {
-      // Staggered created_at keeps a stable "newest first" ordering.
-      const created = new Date(Date.now() - i * 60_000).toISOString();
-      db.prepare(
-        `INSERT INTO products (id, store_id, name, description, image_urls, price, mrp, unit, stock_qty, category, is_active, created_at)
-         VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, 1, ?)`,
-      ).run(newId(), storeIds[store], name, description, price, mrp, unit, stock, category, created);
-    });
-
-    for (const [name, phone, vehicle, lat, lng] of DRIVERS) {
-      db.prepare('INSERT INTO drivers (id, name, phone, vehicle, geo_lat, geo_lng) VALUES (?, ?, ?, ?, ?, ?)').run(newId(), name, phone, vehicle, lat, lng);
-    }
-
-    const customerId = newId();
-    db.prepare('INSERT INTO customers (id, name, phone) VALUES (?, ?, ?)').run(customerId, 'Demo Customer', '9876543210');
-    db.prepare('INSERT INTO addresses (id, customer_id, label, line1, area, geo_lat, geo_lng) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      newId(), customerId, 'Home', '203, Shalimar Township', 'Scheme 54', 22.7575, 75.8971,
+    await tx.insert(schema.products).values(
+      PRODUCTS.map(([store, name, category, price, mrp, unit, stock, description], i) => ({
+        store_id: storeIds[store],
+        name,
+        category,
+        price,
+        mrp,
+        unit,
+        stock_qty: stock,
+        description,
+        // Staggered created_at keeps a stable "newest first" ordering.
+        created_at: new Date(Date.now() - i * 60_000),
+      })),
     );
+
+    await tx.insert(schema.drivers).values(
+      DRIVERS.map(([name, phone, vehicle, lat, lng], i) => ({ external_id: `demo-${i + 1}`, name, phone, vehicle, geo_lat: lat, geo_lng: lng })),
+    );
+
+    const [customer] = await tx.insert(schema.customers).values({ name: 'Demo Customer', phone: '9876543210' }).returning();
+    await tx.insert(schema.addresses).values({
+      customer_id: customer.id,
+      label: 'Home',
+      line1: '203, Shalimar Township',
+      area: 'Scheme 54',
+      geo_lat: 22.7575,
+      geo_lng: 75.8971,
+    });
   });
-  console.log(`[seed] ${STORES.length} stores, ${PRODUCTS.length} products, ${DRIVERS.length} drivers, 1 demo customer (${now()})`);
+  console.log(`[seed] ${STORES.length} stores, ${PRODUCTS.length} products, ${DRIVERS.length} riders, 1 demo customer`);
 }
 
-export function seedIfEmpty() {
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM stores').get() as { n: number };
-  if (n === 0) seed();
+export async function seedIfEmpty() {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.stores);
+  if (n === 0) await seed();
 }
 
+// CLI: `npm run seed` (wipes and reseeds) / `tsx src/seed.ts` (only if empty)
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  if (process.argv.includes('--reset')) seed();
-  else seedIfEmpty();
+  const { config } = await import('./config.js');
+  if (config.isProduction && !process.argv.includes('--force')) {
+    console.error('Refusing to seed demo data with NODE_ENV=production (pass --force if you really mean it).');
+    process.exit(1);
+  }
+  await connect();
+  await migrate();
+  if (process.argv.includes('--reset')) await seed();
+  else await seedIfEmpty();
+  await disconnect();
 }

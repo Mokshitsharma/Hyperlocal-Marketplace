@@ -87,6 +87,7 @@ export default function Track() {
 
   const { order, store, driver } = data;
   const cancelled = order.status === 'cancelled';
+  const escalated = order.status === 'store_confirmed' && order.dispatch_status === 'escalated' && !order.driver_id;
   const stepIndex = STEPS.findIndex((s) => s.status === order.status);
   const etaMs = order.eta ? new Date(order.eta).getTime() - now : 0;
   const respondMs = new Date(order.store_respond_by).getTime() - now;
@@ -114,8 +115,28 @@ export default function Track() {
           </p>
         )}
         {order.status === 'delivered' && order.delivered_at && <p>Delivered at {fmtTime(order.delivered_at)}.</p>}
-        {cancelled && <p>{order.cancel_reason}{order.payment_status === 'refunded' ? ` · ${rupees(order.total)} refunded to your ${order.payment_method.toUpperCase()}` : ''}</p>}
+        {cancelled && (
+          <p>
+            {order.cancel_reason}
+            {order.payment_status === 'refunded' && `. ${rupees(order.total)} refunded to your ${order.payment_method.toUpperCase()}.`}
+            {order.payment_status === 'refund_pending' && `. Your refund of ${rupees(order.total)} is on its way (usually 5–7 working days).`}
+          </p>
+        )}
       </section>
+
+      {escalated && (
+        <section className="block alert" role="status">
+          <h2>Still looking for a rider</h2>
+          <p>Riders near {store.name} are all busy right now. We’ll keep trying, or you can cancel for a full refund.</p>
+          <button className="ghost danger wide" onClick={cancel}>Cancel order</button>
+        </section>
+      )}
+      {order.needs_review && !cancelled && order.status !== 'delivered' && (
+        <section className="block alert" role="status">
+          <h2>We’re checking on your order</h2>
+          <p>Something’s taking longer than it should. Our support team is on it and will call you if needed.</p>
+        </section>
+      )}
 
       {!cancelled && order.status !== 'delivered' && (
         <TrackMap store={store} order={order} driverPos={driverPos} />
@@ -161,7 +182,10 @@ export default function Track() {
             <span>{rupees(i.qty * i.price)}</span>
           </div>
         ))}
-        <div className="bill-row total"><span>Paid by {order.payment_method.toUpperCase()}</span><span>{rupees(order.total)}</span></div>
+        <div className="bill-row total">
+          <span>{order.payment_method === 'cod' ? (order.payment_status === 'paid' ? 'Paid in cash' : 'Pay the rider in cash') : `Paid by ${order.payment_method.toUpperCase()}`}</span>
+          <span>{rupees(order.total)}</span>
+        </div>
         <p className="muted small">To {order.delivery_address.label}: {order.delivery_address.line1}, {order.delivery_address.area}</p>
       </section>
 

@@ -4,7 +4,8 @@ import { api, type Customer } from '../lib/api';
 import { useApp } from '../lib/state';
 
 export default function Login() {
-  const { login } = useApp();
+  const { login, config } = useApp();
+  const otpLength = config?.otp_length ?? 4;
   const nav = useNavigate();
   const [params] = useSearchParams();
   const next = params.get('next') || '/';
@@ -83,14 +84,14 @@ export default function Login() {
               className="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={4}
+              maxLength={otpLength}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
               autoFocus
             />
-            <p className="demo-note">Demo build: the OTP is always <b>1234</b>.</p>
+            {config?.auth_demo_mode && <p className="demo-note">Demo build: the OTP is always <b>1234</b>.</p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <button className="cta" disabled={busy || code.length !== 4}>Verify and continue</button>
+            <button className="cta" disabled={busy || code.length !== otpLength}>Verify and continue</button>
             <button type="button" className="linkbtn" onClick={() => { setStep('phone'); setCode(''); setError(''); }}>
               Change number
             </button>
@@ -114,7 +115,7 @@ export default function Login() {
           </form>
         )}
       </div>
-      <p className="muted small center">Demo customer: 9876543210</p>
+      {config?.auth_demo_mode && <p className="muted small center">Demo customer: 9876543210</p>}
     </main>
   );
 }

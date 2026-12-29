@@ -19,3 +19,13 @@ export function publishOrder(order: Order) {
 export function publishDriverLocation(order: Order, lat: number, lng: number) {
   io?.to(`order:${order.id}`).emit('driver:location', { order_id: order.id, lat, lng });
 }
+
+export interface Notice {
+  order_id: string;
+  kind: 'dispatch_escalated' | 'rider_offline' | 'needs_review' | 'refund_failed';
+  message: string;
+}
+
+export function publishNotice(room: string, notice: Notice) {
+  io?.to(room).emit('notice', notice);
+}

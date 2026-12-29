@@ -11,7 +11,7 @@
 
 <!-- headline -->
 - **52 of 52** backend tests pass
-- Customer app, store dashboard and rider flow with live tracking
+- Customer app and store dashboard, with simulated riders and live tracking
 
 [**Research notes**](docs/RESEARCH_NOTES.md)
 <!-- /headline -->
@@ -26,7 +26,7 @@ apps instead.
 
 - Customer app: browse shops, cart, cash on delivery, UPI or card, live delivery map
 - Store dashboard: incoming orders with a 2-minute countdown and a chime
-- Rider flow with live tracking
+- Simulated riders with live tracking
 - MVP build: 52/52 backend tests pass
 
 <!-- body -->
@@ -45,6 +45,8 @@ A hyperlocal B2C marketplace. Customers order items from Indore's local shops, a
 Requires Node 22+.
 
 ```bash
+git clone https://github.com/Mokshitsharma/Hyperlocal-Marketplace.git
+cd Hyperlocal-Marketplace
 npm install
 cp backend/.env.example backend/.env    # then pick a database (below)
 npm run dev                              # API :4000, customer app :5180, dashboard :3000
@@ -144,7 +146,7 @@ With `NODE_ENV=production` all three switches default **off**. The server refuse
 
 ## Tech stack
 
-TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay and PhonePe
+TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay
 (payments), Node test runner (tsx --test).
 
 ---

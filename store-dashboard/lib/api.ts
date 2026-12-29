@@ -49,6 +49,9 @@ export interface Order {
   payment_status: string;
   driver_id: string | null;
   driver?: Driver | null;
+  dispatch_status: 'not_started' | 'searching' | 'assigned' | 'escalated';
+  needs_review: boolean;
+  review_reason: string | null;
   delivery_address: { label: string; line1: string; area: string };
   placed_at: string;
   store_respond_by: string;
