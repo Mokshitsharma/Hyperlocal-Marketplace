@@ -5,14 +5,19 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
     "seed": "tsx src/seed.ts --reset",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/domain/orderStateMachine.test.ts"
+    "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "cors": "^2.8.6",
+    "drizzle-orm": "^0.45.3",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.0",
     "socket.io": "^4.8.4",
     "zod": "^4.6.5"
   },
@@ -21,6 +26,8 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.2",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

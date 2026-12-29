@@ -74,7 +74,7 @@ export default function OrdersPage() {
   const packing = active?.filter((o) => o.status === 'store_confirmed') ?? [];
 
   useEffect(() => {
-    document.title = incoming.length ? `(${incoming.length}) New order · Movigo Local` : 'Orders · Movigo Local';
+    document.title = incoming.length ? `(${incoming.length}) New order · Local Marketplace` : 'Orders · Local Marketplace';
   }, [incoming.length]);
 
   async function act(o: Order, action: 'accept' | 'reject' | 'ready', body?: unknown) {
@@ -138,10 +138,13 @@ export default function OrdersPage() {
             <p className="rider">
               {o.driver ? (
                 <>Rider <b>{o.driver.name}</b>, {o.driver.vehicle}{o.ready_at ? ', on the way to collect' : ''}</>
+              ) : o.dispatch_status === 'escalated' ? (
+                <span className="warn">No rider found yet. Our ops team has been alerted and is still trying. Keep the order packed.</span>
               ) : (
                 'Finding a rider…'
               )}
             </p>
+            {o.needs_review && <p className="warn">Flagged for support review: {o.review_reason}</p>}
             <div className="actions">
               {o.ready_at ? (
                 <span className="tag ok">Ready since {fmtTime(o.ready_at)}</span>

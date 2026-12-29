@@ -40,7 +40,7 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null);
-const CART_KEY = 'movigo.customer.cart';
+const CART_KEY = 'marketplace.customer.cart';
 const EMPTY: Cart = { storeId: null, storeName: null, lines: [] };
 
 function loadCart(): Cart {

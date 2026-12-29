@@ -1,10 +1,13 @@
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { config } from '../config.js';
-import { db, getOrder, getProduct, getStore, newId, now, toAddress, toOrder, tx, updateOrder } from '../db.js';
-import { assertTransition, STATUS_TIMESTAMP, type Actor } from '../domain/orderStateMachine.js';
-import type { Order, OrderItem, OrderStatus } from '../domain/types.js';
-import { MockDispatchService, type DispatchService, type DriverReporter } from './dispatch.js';
-import { paymentGateway, type PaymentMethod } from './payment.js';
+import { db, schema, type DB } from '../db/index.js';
+import { getOrder, getStore } from '../db/queries.js';
+import { assertTransition, STATUS_TIMESTAMP, TransitionError, type Actor } from '../domain/orderStateMachine.js';
+import type { DeliveryAddress, Order, OrderItem, OrderStatus } from '../domain/types.js';
+import { NoDriverAvailableError, type DispatchEvents, type DriverInfo } from './dispatch/types.js';
+import { notifyCustomer, notifyOps, notifyStore } from './notify.js';
 import { publishDriverLocation, publishOrder } from './realtime.js';
+import { services } from './registry.js';
 
 export class OrderError extends Error {
   constructor(message: string, public status = 400) {
@@ -12,174 +15,430 @@ export class OrderError extends Error {
   }
 }
 
+type OrderPatch = Partial<typeof schema.orders.$inferInsert>;
+
 export function quote(subtotal: number) {
   const delivery_fee = subtotal >= config.freeDeliveryAbove ? 0 : config.deliveryFee;
   const platform_fee = config.platformFee;
   return { subtotal, delivery_fee, platform_fee, total: subtotal + delivery_fee + platform_fee };
 }
 
-const addMinutes = (iso: string, m: number) => new Date(new Date(iso).getTime() + m * 60_000).toISOString();
+const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
 
-function orderCode() {
-  const n = (db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n + 1;
-  return `ML${String(1000 + n)}`;
-}
+// ---------------------------------------------------------------------------
+// Core helpers
+// ---------------------------------------------------------------------------
 
-/** Apply a state-machine transition, stamp its timestamp, and publish it. */
-function transition(order: Order, to: OrderStatus, actor: Actor, extra: Partial<Record<keyof Order, string | number | null>> = {}) {
+/**
+ * Apply a state-machine transition. The UPDATE is conditional on the status we
+ * validated against, so a concurrent change (webhook vs. store click) can't be
+ * applied twice or out of order.
+ */
+async function transition(order: Order, to: OrderStatus, actor: Actor, extra: OrderPatch = {}, x: DB = db): Promise<Order> {
   assertTransition(order, to, actor);
+  const now = new Date();
   const stamp = STATUS_TIMESTAMP[to as Exclude<OrderStatus, 'placed'>];
-  const updated = updateOrder(order.id, { status: to, [stamp]: now(), ...extra });
-  publishOrder(updated);
+  const [updated] = await x
+    .update(schema.orders)
+    .set({ status: to, [stamp]: now, last_status_update_at: now, ...extra })
+    .where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, order.status)))
+    .returning();
+  if (!updated) throw new TransitionError(`Order ${order.code} changed while we were updating it. Refresh and try again.`);
+  if (x === db) publishOrder(updated);
   return updated;
 }
 
-// ---- dispatch wiring ----
-
-const reporter: DriverReporter = {
-  status(orderId, status) {
-    driverUpdate(orderId, status);
-  },
-  location(orderId, lat, lng) {
-    const o = getOrder(orderId);
-    if (o) publishDriverLocation(o, lat, lng);
-  },
-};
-
-export const dispatch: DispatchService = new MockDispatchService(reporter);
-
-// ---- customer actions ----
-
-export interface PlaceOrderInput {
-  store_id: string;
-  items: { product_id: string; qty: number }[];
-  address_id: string;
-  payment_method: PaymentMethod;
+async function patchOrder(id: string, patch: OrderPatch, x: DB = db): Promise<Order> {
+  const [o] = await x.update(schema.orders).set(patch).where(eq(schema.orders.id, id)).returning();
+  if (x === db) publishOrder(o);
+  return o;
 }
 
-export async function placeOrder(customerId: string, input: PlaceOrderInput): Promise<Order> {
-  const store = getStore(input.store_id);
-  if (!store || store.verified_status !== 'verified') throw new OrderError('This store is not available');
-  if (!store.is_open) throw new OrderError(`${store.name} is closed right now`);
-
-  const addrRow = db.prepare('SELECT * FROM addresses WHERE id = ? AND customer_id = ?').get(input.address_id, customerId);
-  if (!addrRow) throw new OrderError('Choose a delivery address');
-  const { customer_id: _c, ...address } = toAddress(addrRow as Record<string, unknown>);
-
-  const code = orderCode();
-  const placed_at = now();
-
-  const order = tx(() => {
-    const items: OrderItem[] = input.items.map(({ product_id, qty }) => {
-      const p = getProduct(product_id);
-      if (!p || p.store_id !== store.id || !p.is_active) throw new OrderError('An item in your cart is no longer available');
-      if (p.stock_qty < qty) throw new OrderError(`Only ${p.stock_qty} left of ${p.name}`);
-      // Reserve stock now; released again if the order is cancelled.
-      db.prepare('UPDATE products SET stock_qty = stock_qty - ? WHERE id = ?').run(qty, p.id);
-      return { product_id: p.id, name: p.name, qty, price: p.price };
-    });
-    const totals = quote(items.reduce((s, i) => s + i.price * i.qty, 0));
-    const id = newId();
-    db.prepare(
-      `INSERT INTO orders (id, code, customer_id, store_id, items, subtotal, delivery_fee, platform_fee, total, status,
-         payment_method, payment_status, delivery_address, eta, placed_at, store_respond_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'placed', ?, 'pending', ?, ?, ?, ?)`,
-    ).run(
-      id, code, customerId, store.id, JSON.stringify(items), totals.subtotal, totals.delivery_fee, totals.platform_fee,
-      totals.total, input.payment_method, JSON.stringify(address), addMinutes(placed_at, config.deliverySlaMinutes),
-      placed_at, new Date(Date.now() + config.storeResponseSeconds * 1000).toISOString(),
-    );
-    return getOrder(id)!;
-  });
-
-  const pay = await paymentGateway.createPayment({ orderCode: code, amount: order.total, method: input.payment_method });
-  const saved = updateOrder(order.id, { payment_status: pay.status, payment_ref: pay.ref });
-  publishOrder(saved);
-  return saved;
+export async function nextOrderCode(x: DB = db) {
+  const r = (await x.execute(sql`select nextval('order_code_seq') as n`)) as unknown as { rows: { n: string | number }[] };
+  return `ML${r.rows[0].n}`;
 }
 
-export function customerCancel(customerId: string, orderId: string) {
-  const o = getOrder(orderId);
+/** Creates an order in `placed`. Called by the checkout service once payment is settled (or for COD). */
+export async function insertOrder(
+  x: DB,
+  input: {
+    customer_id: string;
+    store_id: string;
+    items: OrderItem[];
+    subtotal: number;
+    delivery_fee: number;
+    platform_fee: number;
+    total: number;
+    payment_method: 'upi' | 'card' | 'cod';
+    delivery_address: DeliveryAddress;
+    payment_status: 'pending' | 'paid';
+    payment_ref: string | null;
+    amount_captured: number;
+  },
+): Promise<Order> {
+  const now = new Date();
+  const [order] = await x
+    .insert(schema.orders)
+    .values({
+      ...input,
+      code: await nextOrderCode(x),
+      status: 'placed',
+      eta: minutesFromNow(config.deliverySlaMinutes),
+      placed_at: now,
+      store_respond_by: new Date(now.getTime() + config.storeResponseSeconds * 1000),
+      last_status_update_at: now,
+    })
+    .returning();
+  return order;
+}
+
+async function releaseStock(items: OrderItem[], x: DB = db) {
+  for (const i of items) {
+    await x.update(schema.products).set({ stock_qty: sql`${schema.products.stock_qty} + ${i.qty}` }).where(eq(schema.products.id, i.product_id));
+  }
+}
+
+async function freeDriver(driverId: string | null) {
+  if (driverId) await db.update(schema.drivers).set({ current_order_type: 'idle' }).where(eq(schema.drivers.id, driverId));
+}
+
+// ---------------------------------------------------------------------------
+// Customer
+// ---------------------------------------------------------------------------
+
+export async function customerCancel(customerId: string, orderId: string) {
+  const o = await getOrder(orderId);
   if (!o || o.customer_id !== customerId) throw new OrderError('Order not found', 404);
-  return cancel(o, 'customer', 'Cancelled by you');
+  const reason = o.dispatch_status === 'escalated' ? 'Cancelled by you: no rider was available' : 'Cancelled by you';
+  return cancel(o, 'customer', reason);
 }
 
-// ---- store actions ----
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
 
-function storeOrder(storeId: string, orderId: string) {
-  const o = getOrder(orderId);
+async function storeOrder(storeId: string, orderId: string) {
+  const o = await getOrder(orderId);
   if (!o || o.store_id !== storeId) throw new OrderError('Order not found', 404);
   return o;
 }
 
 export async function storeAccept(storeId: string, orderId: string) {
-  const o = storeOrder(storeId, orderId);
-  if (o.status === 'placed' && new Date(o.store_respond_by) < new Date()) {
-    cancel(o, 'system', 'Store did not respond in time');
+  const o = await storeOrder(storeId, orderId);
+  if (o.status === 'placed' && o.store_respond_by < new Date()) {
+    await cancel(o, 'system', 'Store did not respond in time');
     throw new OrderError('The response window has closed and the order was cancelled');
   }
-  const confirmed = transition(o, 'store_confirmed', 'store');
-  try {
-    const { driver, etaMinutes } = await dispatch.assignDriver(confirmed);
-    const eta = addMinutes(now(), etaMinutes);
-    const withDriver = updateOrder(o.id, { driver_id: driver.id, eta });
-    publishOrder(withDriver);
-    return withDriver;
-  } catch (e) {
-    console.error('[dispatch] assignDriver failed', e);
-    return confirmed; // stays store_confirmed without a driver; ops can reassign
-  }
+  const confirmed = await transition(o, 'store_confirmed', 'store');
+  return startDispatch(confirmed);
 }
 
-export function storeReject(storeId: string, orderId: string, reason?: string) {
-  return cancel(storeOrder(storeId, orderId), 'store', reason || 'Store could not fulfil this order');
+export async function storeReject(storeId: string, orderId: string, reason?: string) {
+  return cancel(await storeOrder(storeId, orderId), 'store', reason || 'Store could not fulfil this order');
 }
 
-export function storeMarkReady(storeId: string, orderId: string) {
-  const o = storeOrder(storeId, orderId);
+export async function storeMarkReady(storeId: string, orderId: string) {
+  const o = await storeOrder(storeId, orderId);
   if (o.status !== 'store_confirmed') throw new OrderError('Only confirmed orders can be marked ready');
   if (o.ready_at) return o;
-  const updated = updateOrder(o.id, { ready_at: now() });
-  dispatch.orderReady(updated);
-  publishOrder(updated);
+  const updated = await patchOrder(o.id, { ready_at: new Date() });
+  if (updated.driver_id) await safely('orderReady', () => services().dispatch.orderReady(updated));
   return updated;
 }
 
-// ---- driver / system ----
+// ---------------------------------------------------------------------------
+// Dispatch: request → retry → escalate
+// ---------------------------------------------------------------------------
 
-export function driverUpdate(orderId: string, status: 'picked_up' | 'on_the_way' | 'delivered') {
-  const o = getOrder(orderId);
-  if (!o) throw new OrderError('Order not found', 404);
-  const extra: Partial<Record<keyof Order, string | number | null>> = {};
-  if (status === 'delivered' && o.payment_status === 'pending') extra.payment_status = 'paid'; // COD collected
-  if (status === 'delivered') extra.eta = now();
-  return transition(o, status, 'driver', extra);
+/** Ask the fleet for a rider. Never throws: failures are retried by sweepDispatch(). */
+export async function startDispatch(order: Order): Promise<Order> {
+  const attempts = order.dispatch_attempts + 1;
+  const status = order.dispatch_status === 'escalated' ? 'escalated' : 'searching';
+  try {
+    const store = (await getStore(order.store_id))!;
+    const result = await services().dispatch.assignDriver(order, store);
+    const pending = await patchOrder(order.id, {
+      dispatch_status: status,
+      dispatch_attempts: attempts,
+      dispatch_ref: result.dispatchRef,
+      dispatch_deadline: new Date(Date.now() + config.dispatchWindowSeconds * 1000),
+    });
+    if (result.kind === 'assigned') {
+      await dispatchEvents.driverAssigned(order.id, result.dispatchRef, result.driver, result.etaMinutes);
+      return (await getOrder(order.id))!;
+    }
+    return pending;
+  } catch (e) {
+    const noDriver = e instanceof NoDriverAvailableError;
+    if (!noDriver) console.error(`[dispatch] request for ${order.code} failed`, e);
+    // Try again soon; the sweeper decides between retry and escalation.
+    const retryIn = Math.min(60, config.dispatchWindowSeconds);
+    const updated = await patchOrder(order.id, {
+      dispatch_status: status,
+      dispatch_attempts: attempts,
+      dispatch_ref: null,
+      dispatch_deadline: new Date(Date.now() + retryIn * 1000),
+    });
+    if (attempts >= config.dispatchMaxAttempts && status !== 'escalated') return escalate(updated);
+    return updated;
+  }
 }
 
-function cancel(o: Order, actor: Actor, reason: string) {
-  const updated = tx(() => {
-    const next = transition(o, 'cancelled', actor, { cancel_reason: reason });
-    for (const i of o.items) db.prepare('UPDATE products SET stock_qty = stock_qty + ? WHERE id = ?').run(i.qty, i.product_id);
+async function escalate(order: Order): Promise<Order> {
+  const o = await patchOrder(order.id, { dispatch_status: 'escalated' });
+  const msg = 'We haven’t found a rider yet. We’re still looking, and you can cancel for a full refund.';
+  await notifyCustomer(o, 'dispatch_escalated', msg);
+  await notifyStore(o, 'dispatch_escalated', `No rider found for ${o.code} after ${o.dispatch_attempts} tries. Our ops team is on it.`);
+  await notifyOps(o, `no rider after ${o.dispatch_attempts} attempts; customer offered cancellation`);
+  return o;
+}
+
+/** Retries rider requests whose window lapsed; escalates after DISPATCH_MAX_ATTEMPTS. */
+export async function sweepDispatch() {
+  const due = await db
+    .select()
+    .from(schema.orders)
+    .where(
+      and(
+        eq(schema.orders.status, 'store_confirmed'),
+        isNull(schema.orders.driver_id),
+        inArray(schema.orders.dispatch_status, ['searching', 'escalated']),
+        lt(schema.orders.dispatch_deadline, new Date()),
+      ),
+    );
+  for (const o of due) {
+    try {
+      if (o.dispatch_ref) await safely('cancelAssignment', () => services().dispatch.cancelAssignment(o));
+      if (o.dispatch_status === 'searching' && o.dispatch_attempts >= config.dispatchMaxAttempts) await escalate(o);
+      await startDispatch((await getOrder(o.id))!);
+    } catch (e) {
+      console.error(`[dispatch] sweep failed for ${o.code}`, e);
+    }
+  }
+}
+
+async function upsertDriver(d: DriverInfo) {
+  const [row] = await db
+    .insert(schema.drivers)
+    .values({
+      external_id: d.external_id,
+      name: d.name,
+      phone: d.phone,
+      vehicle: d.vehicle,
+      geo_lat: d.lat ?? 0,
+      geo_lng: d.lng ?? 0,
+      location_updated_at: d.lat !== undefined ? new Date() : null,
+      current_order_type: 'marketplace',
+    })
+    .onConflictDoUpdate({
+      target: schema.drivers.external_id,
+      set: {
+        name: d.name,
+        phone: d.phone,
+        vehicle: d.vehicle,
+        current_order_type: 'marketplace',
+        ...(d.lat !== undefined && d.lng !== undefined ? { geo_lat: d.lat, geo_lng: d.lng, location_updated_at: new Date() } : {}),
+      },
+    })
+    .returning();
+  return row;
+}
+
+/** Everything the fleet tells us, from fleet webhooks or the simulator. */
+export const dispatchEvents: DispatchEvents = {
+  async driverAssigned(orderId, dispatchRef, info, etaMinutes) {
+    const o = await getOrder(orderId);
+    if (!o) return;
+    if (o.status !== 'store_confirmed' || (o.driver_id && o.dispatch_ref !== dispatchRef)) {
+      // Order moved on (cancelled, or another rider already has it): release this one.
+      await safely('cancelAssignment', () => services().dispatch.cancelAssignment({ ...o, dispatch_ref: dispatchRef }));
+      return;
+    }
+    const driver = await upsertDriver(info);
+    const updated = await patchOrder(o.id, {
+      driver_id: driver.id,
+      dispatch_status: 'assigned',
+      dispatch_ref: dispatchRef,
+      eta: etaMinutes !== undefined ? minutesFromNow(etaMinutes) : o.eta,
+    });
+    if (updated.ready_at) await safely('orderReady', () => services().dispatch.orderReady(updated));
+  },
+
+  async driverRejected(orderId, dispatchRef, reason) {
+    const o = await getOrder(orderId);
+    if (!o || o.status !== 'store_confirmed' || o.dispatch_ref !== dispatchRef) return;
+    console.warn(`[dispatch] ${o.code}: rider request declined (${reason})`);
+    await freeDriver(o.driver_id);
+    const cleared = await patchOrder(o.id, { driver_id: null, dispatch_ref: null, dispatch_status: o.dispatch_status === 'escalated' ? 'escalated' : 'searching' });
+    if (cleared.dispatch_attempts >= config.dispatchMaxAttempts && cleared.dispatch_status !== 'escalated') {
+      await startDispatch(await escalate(cleared));
+    } else {
+      await startDispatch(cleared);
+    }
+  },
+
+  async driverOffline(orderId, reason) {
+    const o = await getOrder(orderId);
+    if (!o) return;
+    await freeDriver(o.driver_id);
+    if (o.status === 'store_confirmed') {
+      // Rider hasn't collected the goods yet: just find another one.
+      const cleared = await patchOrder(o.id, { driver_id: null, dispatch_ref: null, dispatch_status: 'searching' });
+      await startDispatch(cleared);
+    } else if (o.status === 'picked_up' || o.status === 'on_the_way') {
+      // The goods are with the rider; a human has to sort this out.
+      const flagged = await patchOrder(o.id, { needs_review: true, review_reason: `Rider went offline mid-delivery: ${reason}` });
+      await notifyOps(flagged, `rider offline with the goods (${reason})`);
+      await notifyCustomer(flagged, 'rider_offline', 'We’ve lost contact with your rider. Our team is on it and will call you.');
+    }
+  },
+
+  async status(orderId, status) {
+    const o = await getOrder(orderId);
+    if (!o || o.status === status) return; // duplicate webhook
+    const extra: OrderPatch = {};
+    if (status === 'delivered') {
+      extra.eta = new Date();
+      if (o.payment_method === 'cod' && o.payment_status === 'pending') {
+        extra.payment_status = 'paid';
+        extra.amount_captured = o.total;
+      }
+    }
+    const updated = await transition(o, status, 'driver', extra);
+    if (status === 'delivered') {
+      await freeDriver(updated.driver_id);
+      if (extra.amount_captured) {
+        await db.insert(schema.paymentEvents).values({ order_id: o.id, provider: 'cod', kind: 'captured', amount: o.total });
+      }
+    }
+  },
+
+  async location(orderId, lat, lng) {
+    const o = await getOrder(orderId);
+    if (!o) return;
+    if (o.driver_id) {
+      await db.update(schema.drivers).set({ geo_lat: lat, geo_lng: lng, location_updated_at: new Date() }).where(eq(schema.drivers.id, o.driver_id));
+    }
+    publishDriverLocation(o, lat, lng);
+  },
+};
+
+/** FLEET_LOCATION_MODE=poll: fetch rider positions for in-flight orders. */
+export async function pollDriverLocations() {
+  const rows = await db
+    .select({ order: schema.orders, driver: schema.drivers })
+    .from(schema.orders)
+    .innerJoin(schema.drivers, eq(schema.orders.driver_id, schema.drivers.id))
+    .where(inArray(schema.orders.status, ['store_confirmed', 'picked_up', 'on_the_way']));
+  for (const { order, driver } of rows) {
+    const loc = await safely('getDriverLocation', () => services().dispatch.getDriverLocation(driver));
+    if (loc) await dispatchEvents.location(order.id, loc.lat, loc.lng);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cancellation and refunds
+// ---------------------------------------------------------------------------
+
+async function cancel(o: Order, actor: Actor, reason: string): Promise<Order> {
+  const cancelled = await db.transaction(async (tx) => {
+    const next = await transition(o, 'cancelled', actor, { cancel_reason: reason }, tx as unknown as DB);
+    await releaseStock(o.items, tx as unknown as DB);
     return next;
   });
-  if (o.driver_id) dispatch.orderCancelled(o);
-  if (o.payment_status === 'paid' && o.payment_ref) {
-    void paymentGateway.refund({ ref: o.payment_ref, amount: o.total });
-    const refunded = updateOrder(o.id, { payment_status: 'refunded' });
-    publishOrder(refunded);
-    return refunded;
+  publishOrder(cancelled);
+
+  if (o.dispatch_ref || o.driver_id) await safely('cancelAssignment', () => services().dispatch.cancelAssignment(o));
+  await freeDriver(o.driver_id);
+  if (o.payment_status === 'paid' && o.payment_ref) return refundOrder(cancelled);
+  return cancelled;
+}
+
+/**
+ * Full refund of what was captured. The same path serves the demo and Razorpay
+ * gateways. A failed refund never blocks the cancellation; it flags the order
+ * for ops instead.
+ */
+export async function refundOrder(o: Order): Promise<Order> {
+  const amount = o.amount_captured || o.total;
+  try {
+    const r = await services().payments.refund({ paymentId: o.payment_ref!, amount, reason: o.cancel_reason ?? 'Order cancelled' });
+    await db.insert(schema.paymentEvents).values({
+      order_id: o.id,
+      provider: services().payments.provider,
+      kind: r.status === 'processed' ? 'refunded' : 'refund_requested',
+      provider_ref: r.refundId,
+      amount,
+    });
+    return patchOrder(o.id, { payment_status: r.status === 'processed' ? 'refunded' : 'refund_pending', refund_ref: r.refundId });
+  } catch (e) {
+    console.error(`[payments] refund for ${o.code} failed`, e);
+    const flagged = await patchOrder(o.id, { needs_review: true, review_reason: `Refund of ₹${amount} failed: ${(e as Error).message}` });
+    await notifyOps(flagged, `refund of ₹${amount} failed — refund manually`);
+    return flagged;
   }
-  return updated;
 }
 
 /** Auto-cancel orders whose store response window has passed. */
-export function sweepExpiredOrders() {
-  const rows = db.prepare("SELECT * FROM orders WHERE status = 'placed' AND store_respond_by < ?").all(now()) as Record<string, unknown>[];
-  for (const r of rows) {
+export async function sweepExpiredOrders() {
+  const rows = await db
+    .select()
+    .from(schema.orders)
+    .where(and(eq(schema.orders.status, 'placed'), lt(schema.orders.store_respond_by, new Date())));
+  for (const o of rows) {
     try {
-      cancel(toOrder(r), 'system', 'Store did not respond in time');
+      await cancel(o, 'system', 'Store did not respond in time');
     } catch (e) {
-      console.error('[sweep] failed to cancel', r.id, e);
+      if (!(e instanceof TransitionError)) console.error('[sweep] failed to cancel', o.code, e);
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ops (manual resolution of flagged orders)
+// ---------------------------------------------------------------------------
+
+export async function listOrdersNeedingReview() {
+  return db
+    .select()
+    .from(schema.orders)
+    .where(or(eq(schema.orders.needs_review, true), and(eq(schema.orders.dispatch_status, 'escalated'), eq(schema.orders.status, 'store_confirmed'))));
+}
+
+export async function opsResolve(orderId: string, action: 'cancel' | 'mark_delivered' | 'redispatch' | 'clear_flag', note = '') {
+  const o = await getOrder(orderId);
+  if (!o) throw new OrderError('Order not found', 404);
+  switch (action) {
+    case 'cancel':
+      return patchOrder((await cancel(o, 'ops', note || 'Cancelled by support')).id, { needs_review: false });
+    case 'mark_delivered': {
+      const extra: OrderPatch = { needs_review: false };
+      if (o.payment_method === 'cod' && o.payment_status === 'pending') Object.assign(extra, { payment_status: 'paid', amount_captured: o.total });
+      const d = await transition(o, 'delivered', 'ops', extra);
+      await freeDriver(o.driver_id);
+      return d;
+    }
+    case 'redispatch':
+      if (o.status !== 'store_confirmed') throw new OrderError('Only orders waiting for pickup can be re-dispatched');
+      await freeDriver(o.driver_id);
+      return startDispatch(await patchOrder(o.id, { driver_id: null, dispatch_ref: null, needs_review: false }));
+    case 'clear_flag':
+      return patchOrder(o.id, { needs_review: false, review_reason: null, last_status_update_at: new Date() });
+  }
+}
+
+export async function countNeedingReview() {
+  const r = await db.select({ n: sql<number>`count(*)::int` }).from(schema.orders).where(eq(schema.orders.needs_review, true));
+  return r[0].n;
+}
+
+/** Run an integration call; log and swallow failures so they never break order flow. */
+async function safely<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(`[dispatch] ${what} failed`, e);
+    return null;
   }
 }

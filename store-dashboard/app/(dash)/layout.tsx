@@ -42,7 +42,7 @@ export default function DashLayout({ children }: { children: React.ReactNode }) 
     <StoreCtx.Provider value={{ store, setStore }}>
       <div className="dash">
         <header className="dash-head">
-          <span className="logo small">Movigo <em>Local</em></span>
+          <span className="logo small">Local <em>Marketplace</em></span>
           <span className="signboard">{store.name}</span>
           <nav aria-label="Dashboard">
             {NAV.map((n) => (

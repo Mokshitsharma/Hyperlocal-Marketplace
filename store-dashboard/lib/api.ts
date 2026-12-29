@@ -49,6 +49,9 @@ export interface Order {
   payment_status: string;
   driver_id: string | null;
   driver?: Driver | null;
+  dispatch_status: 'not_started' | 'searching' | 'assigned' | 'escalated';
+  needs_review: boolean;
+  review_reason: string | null;
   delivery_address: { label: string; line1: string; area: string };
   placed_at: string;
   store_respond_by: string;
@@ -66,7 +69,7 @@ export const CATEGORIES = [
   { id: 'hardware', name: 'Hardware & tools' },
 ];
 
-const TOKEN_KEY = 'movigo.store.token';
+const TOKEN_KEY = 'marketplace.store.token';
 
 export function getToken(): string | null {
   try {
@@ -101,7 +104,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       body: init.body ? JSON.stringify(init.body) : undefined,
     });
   } catch {
-    throw new ApiError('Can’t reach the Movigo server. Check that the backend is running on port 4000.', 0);
+    throw new ApiError('Can’t reach the server. Check that the backend is running on port 4000.', 0);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);

@@ -10,8 +10,8 @@
 </div>
 
 <!-- headline -->
-- **52 of 52** backend tests pass
-- Customer app, store dashboard and rider flow with live tracking
+- **56 of 56** backend tests pass
+- Customer app and store dashboard, with simulated riders and live tracking
 
 [**Research notes**](docs/RESEARCH_NOTES.md)
 <!-- /headline -->
@@ -26,8 +26,8 @@ apps instead.
 
 - Customer app: browse shops, cart, cash on delivery, UPI or card, live delivery map
 - Store dashboard: incoming orders with a 2-minute countdown and a chime
-- Rider flow with live tracking
-- MVP build: 52/52 backend tests pass
+- Simulated riders with live tracking
+- MVP build: 56/56 backend tests pass
 
 <!-- body -->
 A hyperlocal B2C marketplace. Customers order items from Indore's local shops, and a partner delivery fleet delivers them in about 30 minutes. Built from `local-marketplace-plan.md`.
@@ -45,6 +45,8 @@ A hyperlocal B2C marketplace. Customers order items from Indore's local shops, a
 Requires Node 22+.
 
 ```bash
+git clone https://github.com/Mokshitsharma/Hyperlocal-Marketplace.git
+cd Hyperlocal-Marketplace
 npm install
 cp backend/.env.example backend/.env    # then pick a database (below)
 npm run dev                              # API :4000, customer app :5180, dashboard :3000
@@ -66,7 +68,7 @@ In development, migrations run automatically at startup and the demo data is see
 | Command | What it does |
 |---|---|
 | `npm run dev` | All three apps with hot reload |
-| `npm test` | 52 backend tests against in-memory Postgres (state machine, checkout/payments, dispatch retry/escalation, restart recovery, OTP, webhooks) |
+| `npm test` | 56 backend tests against in-memory Postgres (production settings, state machine, checkout/payments, dispatch retry/escalation, restart recovery, OTP, webhooks) |
 | `npm run seed` | Wipe and reseed demo data (5 shops, 29 products, 5 riders, demo customer) |
 | `npm run db:migrate -w backend` | Apply migrations (production deploy step) |
 | `npm run db:generate -w backend` | Create a new migration after editing `backend/src/db/schema.ts` |
@@ -132,7 +134,7 @@ Set `OPS_API_KEY` (and optionally `OPS_WEBHOOK_URL` for Slack/Discord alerts), t
 | `PAYMENTS_DEMO_MODE` | Payments succeed instantly, nothing charged | Razorpay Orders + Checkout; capture, refunds, webhooks at `/api/payments/webhook` | Implemented and tested against a fake Razorpay, **not yet run against a Razorpay test account**. Parked for the MVP |
 | `AUTH_DEMO_MODE` | OTP is always `1234` | 6-digit OTP sent via MSG91, stored hashed, 5-minute expiry, 5 tries, 30 s resend cooldown, 5 per hour | Implemented and tested against a fake MSG91; needs a DLT-approved template |
 
-With `NODE_ENV=production` all three switches default **off**. The server refuses to start in production if `AUTH_DEMO_MODE` is on, if `JWT_SECRET` is the default, or if any real integration is missing its keys.
+With `NODE_ENV=production` all three switches default **off**. The server refuses to start in production if `AUTH_DEMO_MODE` is on, if `JWT_SECRET` is empty, a published default or shorter than 32 characters, or if any real integration is missing its keys.
 
 ### Still to do before a real pilot
 
@@ -144,7 +146,7 @@ With `NODE_ENV=production` all three switches default **off**. The server refuse
 
 ## Tech stack
 
-TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay and PhonePe
+TypeScript, Node.js, Express, Socket.io, PostgreSQL, Drizzle ORM, React, Vite, Next.js, Razorpay
 (payments), Node test runner (tsx --test).
 
 ---

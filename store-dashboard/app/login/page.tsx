@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, closeSocket, setToken } from '@/lib/api';
 
 export default function Login() {
@@ -11,6 +11,11 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [auth, setAuth] = useState<{ otp_length: number; auth_demo_mode: boolean }>({ otp_length: 4, auth_demo_mode: false });
+
+  useEffect(() => {
+    api<{ otp_length: number; auth_demo_mode: boolean }>('/config').then(setAuth).catch(() => {});
+  }, []);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -27,9 +32,9 @@ export default function Login() {
   return (
     <main className="login">
       <section className="login-side">
-        <span className="logo">Movigo <em>Local</em></span>
+        <span className="logo">Local <em>Marketplace</em></span>
         <h1>Your shop, on every phone in Indore.</h1>
-        <p>Confirm orders in two minutes, keep stock honest, and a Movigo rider handles the rest.</p>
+        <p>Confirm orders in two minutes, keep stock honest, and a delivery partner handles the rest.</p>
       </section>
       <section className="login-form">
         <h2>Shop owner login</h2>
@@ -75,17 +80,18 @@ export default function Login() {
               id="otp"
               className="otp"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={auth.otp_length}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
               autoFocus
             />
-            <p className="demo-note">Demo build: the OTP is always <b>1234</b>.</p>
+            {auth.auth_demo_mode && <p className="demo-note">Demo build: the OTP is always <b>1234</b>.</p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <button className="btn primary" disabled={busy || code.length !== 4}>Log in</button>
+            <button className="btn primary" disabled={busy || code.length !== auth.otp_length}>Log in</button>
             <button type="button" className="btn link" onClick={() => { setStep('phone'); setCode(''); }}>Change number</button>
           </form>
         )}
+        {auth.auth_demo_mode && (
         <div className="demo-list">
           <p>Demo shops</p>
           <ul>
@@ -96,6 +102,7 @@ export default function Login() {
             <li><button type="button" onClick={() => setPhone('9000000005')}>9000000005</button> Bartan Bhandar Sarafa</li>
           </ul>
         </div>
+        )}
       </section>
     </main>
   );

@@ -3,7 +3,7 @@ import { api, type Product } from '../lib/api';
 import { useApp } from '../lib/state';
 import { Empty, ProductCard, useDebounced } from '../components/ui';
 
-const RECENT_KEY = 'movigo.customer.recent';
+const RECENT_KEY = 'marketplace.customer.recent';
 
 function loadRecent(): string[] {
   try {

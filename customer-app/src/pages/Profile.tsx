@@ -39,7 +39,7 @@ export default function Profile() {
       </section>
 
       <button className="ghost wide" onClick={logout}>Log out</button>
-      <p className="muted small center">Movigo Local · demo build for testing</p>
+      <p className="muted small center">Local Marketplace · demo build for testing</p>
     </main>
   );
 }

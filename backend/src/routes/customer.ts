@@ -1,30 +1,37 @@
 import { Router } from 'express';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireRole } from '../auth.js';
-import { db, getDriver, getOrder, getStore, newId, toAddress, toOrder } from '../db.js';
+import { db, schema } from '../db/index.js';
+import { getDriver, getOrder, getStore, isUuid } from '../db/queries.js';
 import { AREAS } from '../domain/catalog.js';
-import { customerCancel, OrderError, placeOrder, quote } from '../services/orders.js';
+import { abandonCheckout, confirmCheckout, createCheckout } from '../services/checkout.js';
+import { customerCancel, OrderError, quote } from '../services/orders.js';
 
 export const customerRouter = Router();
 customerRouter.use(requireRole('customer'));
 
-type Row = Record<string, unknown>;
+const id = (s: string) => {
+  if (!isUuid(s)) throw new OrderError('Not found', 404);
+  return s;
+};
 
-function profile(id: string) {
-  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(id) as Row;
-  const saved_addresses = (db.prepare('SELECT * FROM addresses WHERE customer_id = ?').all(id) as Row[]).map(toAddress);
+async function profile(customerId: string) {
+  const [c] = await db.select().from(schema.customers).where(eq(schema.customers.id, customerId));
+  if (!c) throw new OrderError('Log in to continue', 401);
+  const saved_addresses = await db.select().from(schema.addresses).where(eq(schema.addresses.customer_id, customerId));
   return { ...c, saved_addresses };
 }
 
-customerRouter.get('/me', (req, res) => res.json(profile(req.auth!.sub)));
+customerRouter.get('/me', async (req, res) => res.json(await profile(req.auth!.sub)));
 
-customerRouter.patch('/me', (req, res) => {
+customerRouter.patch('/me', async (req, res) => {
   const { name } = z.object({ name: z.string().trim().min(1).max(60) }).parse(req.body);
-  db.prepare('UPDATE customers SET name = ? WHERE id = ?').run(name, req.auth!.sub);
-  res.json(profile(req.auth!.sub));
+  await db.update(schema.customers).set({ name }).where(eq(schema.customers.id, req.auth!.sub));
+  res.json(await profile(req.auth!.sub));
 });
 
-customerRouter.post('/me/addresses', (req, res) => {
+customerRouter.post('/me/addresses', async (req, res) => {
   const body = z
     .object({ label: z.string().trim().min(1).max(20), line1: z.string().trim().min(3).max(120), area: z.string() })
     .parse(req.body);
@@ -32,15 +39,22 @@ customerRouter.post('/me/addresses', (req, res) => {
   if (!area) throw new OrderError('Pick an area from the list');
   // Small jitter so addresses in the same area don't sit on one map point.
   const jitter = () => (Math.random() - 0.5) * 0.006;
-  db.prepare('INSERT INTO addresses (id, customer_id, label, line1, area, geo_lat, geo_lng) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    newId(), req.auth!.sub, body.label, body.line1, area.name, area.lat + jitter(), area.lng + jitter(),
-  );
-  res.json(profile(req.auth!.sub));
+  await db.insert(schema.addresses).values({
+    customer_id: req.auth!.sub,
+    label: body.label,
+    line1: body.line1,
+    area: area.name,
+    geo_lat: area.lat + jitter(),
+    geo_lng: area.lng + jitter(),
+  });
+  res.json(await profile(req.auth!.sub));
 });
 
-customerRouter.delete('/me/addresses/:id', (req, res) => {
-  db.prepare('DELETE FROM addresses WHERE id = ? AND customer_id = ?').run(req.params.id, req.auth!.sub);
-  res.json(profile(req.auth!.sub));
+customerRouter.delete('/me/addresses/:id', async (req, res) => {
+  await db
+    .delete(schema.addresses)
+    .where(and(eq(schema.addresses.id, id(req.params.id)), eq(schema.addresses.customer_id, req.auth!.sub)));
+  res.json(await profile(req.auth!.sub));
 });
 
 customerRouter.post('/orders/quote', (req, res) => {
@@ -48,34 +62,61 @@ customerRouter.post('/orders/quote', (req, res) => {
   res.json(quote(subtotal));
 });
 
-customerRouter.post('/orders', async (req, res) => {
+// ---- checkout: COD returns { kind: 'order' }; UPI/card return { kind: 'payment' } to pay first ----
+
+const checkoutBody = z.object({
+  store_id: z.string().uuid(),
+  items: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().int().min(1).max(20) })).min(1).max(30),
+  address_id: z.string().uuid(),
+  payment_method: z.enum(['upi', 'card', 'cod']),
+});
+
+customerRouter.post('/checkout', async (req, res) => {
+  res.status(201).json(await createCheckout(req.auth!.sub, checkoutBody.parse(req.body)));
+});
+
+customerRouter.post('/checkout/:id/confirm', async (req, res) => {
   const body = z
     .object({
-      store_id: z.string(),
-      items: z.array(z.object({ product_id: z.string(), qty: z.number().int().min(1).max(20) })).min(1),
-      address_id: z.string(),
-      payment_method: z.enum(['upi', 'card', 'cod']),
+      razorpay_payment_id: z.string().optional(),
+      razorpay_order_id: z.string().optional(),
+      razorpay_signature: z.string().optional(),
     })
-    .parse(req.body);
-  res.status(201).json(await placeOrder(req.auth!.sub, body));
+    .parse(req.body ?? {});
+  const order = await confirmCheckout(req.auth!.sub, id(req.params.id), {
+    payment_id: body.razorpay_payment_id,
+    gateway_order_id: body.razorpay_order_id,
+    signature: body.razorpay_signature,
+  });
+  res.json({ order });
 });
 
-customerRouter.get('/orders', (req, res) => {
-  const rows = db
-    .prepare(
-      `SELECT o.*, s.name AS store_name FROM orders o JOIN stores s ON s.id = o.store_id
-       WHERE o.customer_id = ? ORDER BY o.placed_at DESC`,
-    )
-    .all(req.auth!.sub) as Row[];
-  res.json(rows.map((r) => ({ ...toOrder(r), store_name: r.store_name })));
+customerRouter.post('/checkout/:id/abandon', async (req, res) => {
+  res.json(await abandonCheckout(req.auth!.sub, id(req.params.id)));
 });
 
-customerRouter.get('/orders/:id', (req, res) => {
-  const order = getOrder(req.params.id);
+// ---- orders ----
+
+customerRouter.get('/orders', async (req, res) => {
+  const rows = await db
+    .select({ order: schema.orders, store_name: schema.stores.name })
+    .from(schema.orders)
+    .innerJoin(schema.stores, eq(schema.stores.id, schema.orders.store_id))
+    .where(eq(schema.orders.customer_id, req.auth!.sub))
+    .orderBy(desc(schema.orders.placed_at));
+  res.json(rows.map((r) => ({ ...r.order, store_name: r.store_name })));
+});
+
+customerRouter.get('/orders/:id', async (req, res) => {
+  const order = await getOrder(id(req.params.id));
   if (!order || order.customer_id !== req.auth!.sub) throw new OrderError('Order not found', 404);
-  res.json({ order, store: getStore(order.store_id), driver: order.driver_id ? getDriver(order.driver_id) : null });
+  res.json({
+    order,
+    store: await getStore(order.store_id),
+    driver: order.driver_id ? await getDriver(order.driver_id) : null,
+  });
 });
 
-customerRouter.post('/orders/:id/cancel', (req, res) => {
-  res.json(customerCancel(req.auth!.sub, req.params.id));
+customerRouter.post('/orders/:id/cancel', async (req, res) => {
+  res.json(await customerCancel(req.auth!.sub, id(req.params.id)));
 });

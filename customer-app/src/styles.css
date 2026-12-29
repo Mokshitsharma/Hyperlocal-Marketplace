@@ -1,4 +1,4 @@
-/* Movigo Local — customer app
+/* Local Marketplace — customer app
    Indigo ink of a shop signboard, marigold for promises (the 30-minute stamp),
    leaf green for "add" and success. Bricolage Grotesque for prices and titles,
    Hind (designed for Indian scripts) for reading text. */
@@ -467,3 +467,7 @@ button { cursor: pointer; }
 
 .search-head { position: sticky; top: 0; z-index: 5; background: var(--canvas); margin: 0 -16px; padding: 12px 16px 0; }
 .search-head input { width: 100%; border: 1.5px solid var(--ink); border-radius: var(--r-md); padding: 12px 14px; background: var(--surface); font-size: 1rem; }
+
+.block.alert { background: var(--marigold-soft); border: 1.5px solid #f1dfa9; }
+.block.alert h2 { font-size: 1.05rem; margin-bottom: 4px; }
+.block.alert p { color: var(--ink-2); }

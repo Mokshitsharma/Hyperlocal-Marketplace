@@ -1,4 +1,4 @@
-/* Movigo Local for shops — same brand tokens as the customer app. */
+/* Local Marketplace for shops — same brand tokens as the customer app. */
 
 :root {
   --ink: #1e2656;
@@ -181,3 +181,5 @@ tr:last-child td { border-bottom: 0; }
 .payout strong { font-family: var(--display); font-weight: 800; font-size: 3rem; color: var(--marigold); line-height: 1.1; }
 .payout .muted { color: #c9cce0; }
 .earnings table { margin-top: 20px; }
+
+.warn { color: #8a5a00; background: var(--marigold-soft); border-radius: 8px; padding: 6px 10px; display: inline-block; font-size: 0.95rem; }
