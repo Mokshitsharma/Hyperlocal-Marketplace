@@ -83,13 +83,27 @@ export const config = {
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5180,http://localhost:3000').split(','),
 };
 
+/** Secrets that are published in this repo, so anyone could sign a token with them. */
+const PUBLIC_SECRETS = ['local-marketplace-demo-secret', 'change-me'];
+const MIN_SECRET_LENGTH = 32;
+
+/** Why a JWT secret is not safe for production, or null when it is fine. */
+function jwtSecretProblem(secret: string): string | null {
+  const s = secret.trim();
+  if (!s) return 'JWT_SECRET is empty';
+  if (PUBLIC_SECRETS.includes(s)) return 'JWT_SECRET is a published default';
+  if (s.length < MIN_SECRET_LENGTH) return `JWT_SECRET is shorter than ${MIN_SECRET_LENGTH} characters`;
+  return null;
+}
+
 /** Refuse unsafe production configs; warn about demo switches elsewhere. */
 export function checkConfig(log = console) {
   const problems: string[] = [];
   if (!config.databaseUrl) problems.push('DATABASE_URL is not set');
   if (config.isProduction) {
     if (config.authDemoMode) problems.push('AUTH_DEMO_MODE is on: anyone could log in with the fixed OTP');
-    if (config.jwtSecret === 'local-marketplace-demo-secret') problems.push('JWT_SECRET is the demo default');
+    const jwtProblem = jwtSecretProblem(config.jwtSecret);
+    if (jwtProblem) problems.push(jwtProblem);
     if (config.databaseUrl.startsWith('pglite:')) problems.push('PGlite is for tests and local dev only');
   }
   if (!config.paymentsDemoMode && (!config.razorpay.keyId || !config.razorpay.keySecret)) {
