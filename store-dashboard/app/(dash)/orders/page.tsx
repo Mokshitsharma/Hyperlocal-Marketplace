@@ -74,7 +74,7 @@ export default function OrdersPage() {
   const packing = active?.filter((o) => o.status === 'store_confirmed') ?? [];
 
   useEffect(() => {
-    document.title = incoming.length ? `(${incoming.length}) New order · Movigo Local` : 'Orders · Movigo Local';
+    document.title = incoming.length ? `(${incoming.length}) New order · Local Marketplace` : 'Orders · Local Marketplace';
   }, [incoming.length]);
 
   async function act(o: Order, action: 'accept' | 'reject' | 'ready', body?: unknown) {

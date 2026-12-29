@@ -30,7 +30,7 @@ export default function EarningsPage() {
         <p>Your share from delivered orders</p>
         <strong>{rupees(totals.net)}</strong>
         <p className="muted">
-          {rupees(totals.gross)} in sales across {totals.orders} {totals.orders === 1 ? 'order' : 'orders'}, less {Math.round(data.commission_rate * 100)}% Movigo commission ({rupees(totals.commission)}).
+          {rupees(totals.gross)} in sales across {totals.orders} {totals.orders === 1 ? 'order' : 'orders'}, less {Math.round(data.commission_rate * 100)}% platform commission ({rupees(totals.commission)}).
         </p>
         <p className="muted">{data.payout_note} Account {store.bank_details ?? 'not added yet'}.</p>
       </section>

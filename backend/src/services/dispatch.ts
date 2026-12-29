@@ -5,16 +5,16 @@ import { distanceKm, rideMinutes } from './geo.js';
 
 /**
  * ============================================================================
- *  DispatchService — the seam to Movigo's real driver allocation system.
+ *  DispatchService — the seam to the delivery fleet's driver allocation system.
  * ============================================================================
  *
  * The order service calls `assignDriver` exactly once, right after the store
- * confirms an order (the hard gate). To integrate with Movigo:
+ * confirms an order (the hard gate). To integrate with a real fleet:
  *
- *   1. Implement `MovigoDispatchService.assignDriver` to call Movigo's driver
+ *   1. Implement `FleetDispatchService.assignDriver` to call the fleet's driver
  *      allocation API with order type `marketplace`, pickup = store geo,
  *      drop = order.delivery_address geo. Return the assigned driver.
- *   2. Have the Movigo driver app report progress by calling
+ *   2. Have the fleet's driver app report progress by calling
  *        POST /api/driver/orders/:id/status   { status: picked_up | on_the_way | delivered }
  *        POST /api/driver/orders/:id/location { lat, lng }
  *      with header `x-driver-key` (see routes/driver.ts). Those endpoints feed
@@ -35,9 +35,9 @@ export interface DriverReporter {
   location(orderId: string, lat: number, lng: number): void;
 }
 
-export class MovigoDispatchService implements DispatchService {
+export class FleetDispatchService implements DispatchService {
   async assignDriver(_order: Order): Promise<{ driver: Driver; etaMinutes: number }> {
-    throw new Error('MovigoDispatchService is not wired yet — see the comment at the top of services/dispatch.ts');
+    throw new Error('FleetDispatchService is not wired yet — see the comment at the top of services/dispatch.ts');
   }
   orderReady(_order: Order) {}
   orderCancelled(_order: Order) {}

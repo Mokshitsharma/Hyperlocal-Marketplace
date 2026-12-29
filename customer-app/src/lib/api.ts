@@ -91,7 +91,7 @@ export interface AppConfig {
   sla_minutes: number;
 }
 
-const TOKEN_KEY = 'movigo.customer.token';
+const TOKEN_KEY = 'marketplace.customer.token';
 
 export function getToken(): string | null {
   try {
@@ -126,7 +126,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       body: init.body ? JSON.stringify(init.body) : undefined,
     });
   } catch {
-    throw new ApiError('Can’t reach Movigo right now. Check that the backend is running on port 4000.', 0);
+    throw new ApiError('Can’t reach the server right now. Check that the backend is running on port 4000.', 0);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);

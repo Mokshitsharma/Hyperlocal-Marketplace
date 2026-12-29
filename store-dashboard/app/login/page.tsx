@@ -27,9 +27,9 @@ export default function Login() {
   return (
     <main className="login">
       <section className="login-side">
-        <span className="logo">Movigo <em>Local</em></span>
+        <span className="logo">Local <em>Marketplace</em></span>
         <h1>Your shop, on every phone in Indore.</h1>
-        <p>Confirm orders in two minutes, keep stock honest, and a Movigo rider handles the rest.</p>
+        <p>Confirm orders in two minutes, keep stock honest, and a delivery partner handles the rest.</p>
       </section>
       <section className="login-form">
         <h2>Shop owner login</h2>

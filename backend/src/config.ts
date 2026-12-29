@@ -2,8 +2,8 @@ const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' ?
 
 export const config = {
   port: num(process.env.PORT, 4000),
-  dbFile: process.env.DB_FILE ?? 'movigo-local.db',
-  jwtSecret: process.env.JWT_SECRET ?? 'movigo-local-demo-secret',
+  dbFile: process.env.DB_FILE ?? 'local-marketplace.db',
+  jwtSecret: process.env.JWT_SECRET ?? 'local-marketplace-demo-secret',
 
   // DEMO ONLY: every phone number logs in with this OTP and no SMS is sent.
   // Replace DemoOtpService in services/otp.ts before going live.

@@ -30,7 +30,7 @@ export default function Login() {
   return (
     <main className="login">
       <div className="login-brand">
-        <span className="logo">Movigo <em>Local</em></span>
+        <span className="logo">Local <em>Marketplace</em></span>
         <p>Furniture, decor and tools from Indore’s own shops, at your door in 30 minutes.</p>
       </div>
 

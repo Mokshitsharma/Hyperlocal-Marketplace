@@ -1,6 +1,6 @@
-# Movigo Local Marketplace — B2C Hyperlocal Delivery App
+# Local Marketplace — B2C Hyperlocal Delivery App
 
-**Concept:** A Blinkit/Zepto/Swiggy-style app where local Indore stores list items that aren't available on quick-commerce platforms (furniture, specialty goods, local-store-only SKUs). Customers order, Movigo's existing driver fleet delivers within ~30 minutes.
+**Concept:** A Blinkit/Zepto/Swiggy-style app where local Indore stores list items that aren't available on quick-commerce platforms (furniture, specialty goods, local-store-only SKUs). Customers order, a partner delivery fleet delivers within ~30 minutes.
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **B2C only.** No wholesale/bulk tier in this version.
 - **Curated store onboarding** — start with 15–30 verified local stores in Indore, not an open marketplace. Prevents dead-trip/stock-mismatch problems.
-- **Single delivery lane** — every order is small/single-item scale, fulfilled by Movigo's driver pool, target 30-min SLA.
+- **Single delivery lane** — every order is small/single-item scale, fulfilled by the partner driver pool, target 30-min SLA.
 - **Category focus for v1** — pick 2–3 categories you can actually guarantee stock accuracy for (e.g., home essentials, small furniture/decor, hardware) rather than "everything."
 
 ---
@@ -33,7 +33,7 @@ Visual style: rounded cards, bold single accent color, heavy use of product imag
 
 1. **Customer app** — browse, search, order, track, pay.
 2. **Store/seller dashboard** (web or lightweight mobile) — list items, edit stock/price, accept/reject incoming orders, mark ready-for-pickup.
-3. **Driver app** — reuse Movigo's existing driver app; add an order-type flag (local-marketplace vs core logistics) so dispatch logic can differentiate.
+3. **Driver app** — reuse a partner delivery fleet's driver app; add an order-type flag (local-marketplace vs core logistics) so dispatch logic can differentiate.
 4. **Admin/ops panel** — store onboarding/verification, live order monitoring, dispute handling, payout tracking.
 
 ---
@@ -55,7 +55,7 @@ Order
   status (placed | store_confirmed | picked_up | on_the_way | delivered | cancelled),
   driver_id, placed_at, delivered_at, delivery_address, eta
 
-Driver (existing Movigo entity)
+Driver (existing delivery-partner entity)
 - add: current_order_type (logistics | marketplace | idle)
 ```
 
@@ -84,11 +84,11 @@ Driver (existing Movigo entity)
 
 ## 7. Tech Stack Recommendation
 
-- **Frontend (customer app):** React Native (reuse patterns from Movigo's existing mobile stack if applicable) or Flutter
+- **Frontend (customer app):** React Native (reuse existing mobile patterns if applicable) or Flutter
 - **Store dashboard:** Next.js web app (faster to onboard non-technical store owners than a native app)
 - **Backend:** Node.js/Express or NestJS, PostgreSQL, Redis for live order state
 - **Realtime tracking:** Socket.io or Firebase Realtime DB for driver location + order status push
-- **Maps/routing:** Google Maps API (reuse Movigo's existing integration/keys if already set up)
+- **Maps/routing:** Google Maps API (reuse existing integration/keys if already set up)
 - **Payments:** Razorpay or similar (UPI-first for Indore market)
 - **Push notifications:** Firebase Cloud Messaging
 
@@ -103,7 +103,7 @@ Driver (existing Movigo entity)
 - 15–30 pilot stores, single category
 
 **Phase 2 — Scale**
-- Automated dispatch integrated with Movigo's existing driver allocation logic
+- Automated dispatch integrated with a partner delivery fleet's driver allocation logic
 - Multi-category expansion
 - Ratings/reviews, reorder, promo codes
 
@@ -115,12 +115,12 @@ Driver (existing Movigo entity)
 ## 9. Claude Code Prompt (paste this into Claude Code to scaffold the project)
 
 ```
-Build a hyperlocal B2C delivery marketplace app called "Movigo Local" with the following scope:
+Build a hyperlocal B2C delivery marketplace app called "Local Marketplace" with the following scope:
 
 CONTEXT:
 - This connects local Indore retail stores with end customers for items not available
   on quick-commerce apps like Blinkit/Zepto (e.g. furniture, home goods, specialty items).
-- Delivery is fulfilled by an existing driver fleet (Movigo) — assume a driver-assignment
+- Delivery is fulfilled by an existing partner driver fleet — assume a driver-assignment
   API/service already exists and stub it as an interface I can plug in later.
 - UI/UX should closely follow Blinkit/Zepto/Swiggy Instamart design patterns: rounded
   product cards, category chips, bottom-sheet cart, sticky checkout CTA, live order
@@ -152,7 +152,7 @@ SCOPE FOR THIS BUILD (B2C only, no wholesale/bulk logic):
    - Endpoints for customer app (browse/search/cart/checkout/track) and store dashboard
      (CRUD + order actions)
    - Stub a `DispatchService` interface with a single method `assignDriver(order)` that
-     I will implement separately against Movigo's real driver system — don't build real
+     I will implement separately against the real fleet driver system — don't build real
      dispatch logic, just the interface and a mock implementation that assigns a fake driver.
    - Realtime order status updates via WebSocket (Socket.io)
 
@@ -164,7 +164,7 @@ SCOPE FOR THIS BUILD (B2C only, no wholesale/bulk logic):
 
 Set up the project as a monorepo with clear separation: /customer-app, /store-dashboard,
 /backend. Use TypeScript throughout. Include a README explaining how to run each piece
-locally and where the DispatchService stub needs to be wired to the real Movigo driver
+locally and where the DispatchService stub needs to be wired to the real fleet driver
 assignment system later.
 
 Start by scaffolding the backend data models and the order state machine first, since
@@ -175,6 +175,6 @@ everything else depends on that contract.
 
 ## 10. Open Decisions Before You Build
 
-- Is this positioned as a Movigo product (needs founder/Amit buy-in) or your own prototype first?
+- Is this launched as a standalone product or as a prototype first?
 - Which delivery vehicle types can actually handle bulky items like furniture — does the current fleet support this, or does it need a separate vehicle tier?
 - Which 2–3 categories for the pilot, and which 15–30 stores will you personally onboard first?

@@ -77,7 +77,7 @@ export default function Checkout() {
         <SlaStamp minutes={config?.sla_minutes} />
         <div>
           <h2>As soon as possible</h2>
-          <p className="muted small">The shop confirms stock first, then a Movigo rider picks it up.</p>
+          <p className="muted small">The shop confirms stock first, then a delivery partner picks it up.</p>
         </div>
       </section>
 

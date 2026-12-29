@@ -14,7 +14,7 @@ const role = z.enum(['customer', 'store']);
 authRouter.post('/otp/send', async (req, res) => {
   const body = z.object({ phone, role }).parse(req.body);
   if (body.role === 'store' && !db.prepare('SELECT id FROM stores WHERE owner_contact = ?').get(body.phone)) {
-    throw new OrderError('No store is registered with this number. Contact Movigo ops to onboard.', 404);
+    throw new OrderError('No store is registered with this number. Contact support to onboard.', 404);
   }
   await otpService.send(body.phone);
   // demo_otp is returned only because this is a demo build.

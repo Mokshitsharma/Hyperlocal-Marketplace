@@ -5,7 +5,7 @@ import { driverUpdate, OrderError } from '../services/orders.js';
 import { publishDriverLocation } from '../services/realtime.js';
 
 /**
- * Callback endpoints for Movigo's real driver app / dispatch system.
+ * Callback endpoints for the delivery fleet's driver app / dispatch system.
  * Unused while MockDispatchService drives the simulation.
  */
 export const driverRouter = Router();

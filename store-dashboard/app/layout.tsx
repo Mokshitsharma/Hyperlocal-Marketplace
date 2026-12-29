@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Movigo Local for shops',
-  description: 'Manage listings and incoming orders for your shop on Movigo Local.',
+  title: 'Local Marketplace for shops',
+  description: 'Manage listings and incoming orders for your shop on Local Marketplace.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

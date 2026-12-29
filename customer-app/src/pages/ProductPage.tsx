@@ -49,7 +49,7 @@ export default function ProductPage() {
         <div className="pd-store">
           <SlaStamp minutes={config?.sla_minutes} />
           <p>
-            Packed by <b>{store.name}</b>, {store.area}. A Movigo rider picks it up once the shop confirms it’s on the shelf.
+            Packed by <b>{store.name}</b>, {store.area}. A delivery partner picks it up once the shop confirms it’s on the shelf.
           </p>
         </div>
       </div>

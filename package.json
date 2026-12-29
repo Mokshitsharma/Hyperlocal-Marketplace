@@ -1,5 +1,5 @@
 {
-  "name": "movigo-local",
+  "name": "local-marketplace",
   "private": true,
   "workspaces": [
     "backend",

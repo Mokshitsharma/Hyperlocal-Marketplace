@@ -60,5 +60,5 @@ setInterval(sweepExpiredOrders, 5000);
 db.prepare("UPDATE drivers SET current_order_type = 'idle'").run();
 
 server.listen(config.port, () => {
-  console.log(`Movigo Local API on http://localhost:${config.port}  (demo OTP: ${config.demoOtp})`);
+  console.log(`Local Marketplace API on http://localhost:${config.port}  (demo OTP: ${config.demoOtp})`);
 });
