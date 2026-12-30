@@ -183,3 +183,9 @@ tr:last-child td { border-bottom: 0; }
 .earnings table { margin-top: 20px; }
 
 .warn { color: #8a5a00; background: var(--marigold-soft); border-radius: 8px; padding: 6px 10px; display: inline-block; font-size: 0.95rem; }
+
+/* ---------- ops panel ---------- */
+.ops { display: grid; gap: 32px; }
+.ops-today { font-size: 1.1rem; }
+.ops-add { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.ops-add input, .ops-add select { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); flex: 1 1 160px; min-width: 0; }

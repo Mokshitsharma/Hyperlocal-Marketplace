@@ -61,7 +61,7 @@ const timers = [
   every(5_000, 'dispatch-sweep', sweepDispatch),
   every(30_000, 'checkout-sweep', sweepExpiredCheckouts),
   every(60_000, 'watchdog', watchdog),
-  ...(!config.demoMode && config.fleet.locationMode === 'poll' ? [every(10_000, 'location-poll', pollDriverLocations)] : []),
+  ...(!config.demoMode && !config.riderApp && config.fleet.locationMode === 'poll' ? [every(10_000, 'location-poll', pollDriverLocations)] : []),
 ];
 
 server.listen(config.port, () => {

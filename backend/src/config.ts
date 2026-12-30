@@ -23,8 +23,12 @@ export const config = {
 
   // ---- demo switches: each defaults ON outside production, OFF in production ----
 
+  /** DISPATCH_MODE=riders: our own riders with the rider app, instead of simulated riders or an outside fleet. */
+  riderApp: process.env.DISPATCH_MODE === 'riders',
+  /** A rider sees jobs from shops within this distance. */
+  riderRadiusKm: num(process.env.RIDER_RADIUS_KM, 8),
   /** Simulated riders instead of the fleet dispatch API. */
-  demoMode: bool(process.env.DEMO_MODE, !isProduction),
+  demoMode: process.env.DISPATCH_MODE !== 'riders' && bool(process.env.DEMO_MODE, !isProduction),
   /** Mock rider speed-up (only used when demoMode is on). */
   demoSpeed: num(process.env.DEMO_SPEED, 6),
   /** Payments succeed without Razorpay. */
@@ -112,7 +116,7 @@ export function checkConfig(log = console) {
   if (!config.authDemoMode && (!config.msg91.authKey || !config.msg91.templateId)) {
     problems.push('AUTH_DEMO_MODE is off but MSG91_AUTH_KEY / MSG91_OTP_TEMPLATE_ID are missing');
   }
-  if (!config.demoMode && (!config.fleet.apiUrl || !config.fleet.apiKey || !config.fleet.webhookSecret)) {
+  if (!config.demoMode && !config.riderApp && (!config.fleet.apiUrl || !config.fleet.apiKey || !config.fleet.webhookSecret)) {
     problems.push('DEMO_MODE is off but FLEET_API_URL / FLEET_API_KEY / FLEET_WEBHOOK_SECRET are missing');
   }
   if (problems.length) throw new Error(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);

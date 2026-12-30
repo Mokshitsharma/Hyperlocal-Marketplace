@@ -2,9 +2,10 @@ import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db, schema, type DB } from '../db/index.js';
 import { getOrder, getStore } from '../db/queries.js';
-import { assertTransition, STATUS_TIMESTAMP, TransitionError, type Actor } from '../domain/orderStateMachine.js';
-import type { DeliveryAddress, Order, OrderItem, OrderStatus } from '../domain/types.js';
+import { assertTransition, IN_FLIGHT, STATUS_TIMESTAMP, TransitionError, type Actor } from '../domain/orderStateMachine.js';
+import type { DeliveryAddress, Driver, Order, OrderItem, OrderStatus } from '../domain/types.js';
 import { NoDriverAvailableError, type DispatchEvents, type DriverInfo } from './dispatch/types.js';
+import { distanceKm, rideMinutes } from './geo.js';
 import { notifyCustomer, notifyOps, notifyStore } from './notify.js';
 import { publishDriverLocation, publishOrder } from './realtime.js';
 import { services } from './registry.js';
@@ -158,7 +159,7 @@ export async function startDispatch(order: Order): Promise<Order> {
   try {
     const store = (await getStore(order.store_id))!;
     const result = await services().dispatch.assignDriver(order, store);
-    const pending = await patchOrder(order.id, {
+    const pending = await patchSearch(order.id, {
       dispatch_status: status,
       dispatch_attempts: attempts,
       dispatch_ref: result.dispatchRef,
@@ -174,15 +175,23 @@ export async function startDispatch(order: Order): Promise<Order> {
     if (!noDriver) console.error(`[dispatch] request for ${order.code} failed`, e);
     // Try again soon; the sweeper decides between retry and escalation.
     const retryIn = Math.min(60, config.dispatchWindowSeconds);
-    const updated = await patchOrder(order.id, {
+    const updated = await patchSearch(order.id, {
       dispatch_status: status,
       dispatch_attempts: attempts,
       dispatch_ref: null,
       dispatch_deadline: new Date(Date.now() + retryIn * 1000),
     });
-    if (attempts >= config.dispatchMaxAttempts && status !== 'escalated') return escalate(updated);
+    if (attempts >= config.dispatchMaxAttempts && updated.dispatch_status === 'searching') return escalate(updated);
     return updated;
   }
+}
+
+/** Updates the search for a rider, unless one accepted in the meantime. */
+async function patchSearch(id: string, patch: OrderPatch): Promise<Order> {
+  const [o] = await db.update(schema.orders).set(patch).where(and(eq(schema.orders.id, id), isNull(schema.orders.driver_id))).returning();
+  if (!o) return (await getOrder(id))!;
+  publishOrder(o);
+  return o;
 }
 
 async function escalate(order: Order): Promise<Order> {
@@ -245,8 +254,68 @@ async function upsertDriver(d: DriverInfo) {
   return row;
 }
 
+// ---- our own riders (rider app) ----
+
+/** The delivery this rider is working on, if any. */
+export async function riderOrder(driverId: string): Promise<Order | undefined> {
+  const [o] = await db.select().from(schema.orders).where(and(eq(schema.orders.driver_id, driverId), inArray(schema.orders.status, IN_FLIGHT)));
+  return o;
+}
+
+/** First rider wins. Both updates are conditional, so two riders cannot get one job and one rider cannot get two. */
+export async function riderAccept(rider: Driver, orderId: string): Promise<Order> {
+  if (!rider.is_online) throw new OrderError('Go online to accept jobs', 409);
+  const accepted = await db.transaction(async (tx) => {
+    const [free] = await tx
+      .update(schema.drivers)
+      .set({ current_order_type: 'marketplace' })
+      .where(and(eq(schema.drivers.id, rider.id), eq(schema.drivers.current_order_type, 'idle')))
+      .returning();
+    if (!free) throw new OrderError('Finish your current delivery first', 409);
+    const [o] = await tx
+      .update(schema.orders)
+      .set({ driver_id: rider.id, dispatch_status: 'assigned' })
+      .where(
+        and(
+          eq(schema.orders.id, orderId),
+          eq(schema.orders.status, 'store_confirmed'),
+          isNull(schema.orders.driver_id),
+          inArray(schema.orders.dispatch_status, ['searching', 'escalated']),
+        ),
+      )
+      .returning();
+    if (!o) throw new OrderError('Another rider was faster, or the order was cancelled', 409); // also frees this rider again
+    return o;
+  });
+  const store = (await getStore(accepted.store_id))!;
+  const a = accepted.delivery_address;
+  const minutes =
+    rideMinutes(distanceKm(rider.geo_lat, rider.geo_lng, store.geo_lat, store.geo_lng)) +
+    3 +
+    rideMinutes(distanceKm(store.geo_lat, store.geo_lng, a.geo_lat, a.geo_lng));
+  return patchOrder(accepted.id, { eta: minutesFromNow(minutes) });
+}
+
+/** The rider gives a job back before pickup, and the search starts again. */
+export async function riderRelease(order: Order): Promise<Order> {
+  const [open] = await db
+    .update(schema.orders)
+    .set({ driver_id: null, dispatch_ref: null, dispatch_status: 'searching' })
+    .where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, 'store_confirmed'), eq(schema.orders.driver_id, order.driver_id!)))
+    .returning();
+  if (!open) throw new OrderError('You already have the goods. Use “Report a problem”.', 409);
+  await freeDriver(order.driver_id);
+  return startDispatch(open);
+}
+
 /** Everything the fleet tells us, from fleet webhooks or the simulator. */
-export const dispatchEvents: DispatchEvents = {
+export const dispatchEvents: DispatchEvents & { riderProblem(orderId: string, note: string): Promise<void> } = {
+  /** The rider still has the goods and the order, but needs a human. */
+  async riderProblem(orderId, note) {
+    const flagged = await patchOrder(orderId, { needs_review: true, review_reason: `Rider: ${note}` });
+    await notifyOps(flagged, `the rider reports a problem: ${note}`);
+  },
+
   async driverAssigned(orderId, dispatchRef, info, etaMinutes) {
     const o = await getOrder(orderId);
     if (!o) return;

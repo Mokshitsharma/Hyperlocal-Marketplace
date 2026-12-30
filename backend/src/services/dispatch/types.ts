@@ -25,7 +25,8 @@ export class NoDriverAvailableError extends Error {
 }
 
 /**
- * The seam to a rider fleet. Two implementations:
+ * The seam to a rider fleet. Three implementations:
+ *   - RiderAppDispatchService (DISPATCH_MODE=riders: our own riders with the rider app)
  *   - FleetDispatchService    (production: the delivery fleet's driver system over HTTP + webhooks)
  *   - SimulatedDispatchService (DEMO_MODE only: fake riders moving on a straight line)
  *

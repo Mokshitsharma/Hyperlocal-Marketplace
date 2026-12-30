@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from 'react';
+import { lazy, StrictMode, Suspense, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { BottomNav, CartBar, CartConflictDialog, CartSheet } from './components/ui';
@@ -13,6 +13,8 @@ import Search from './pages/Search';
 import StorePage from './pages/StorePage';
 import Track from './pages/Track';
 import './styles.css';
+
+const Rider = lazy(() => import('./pages/Rider')); // customers never download it
 
 function RequireLogin({ children }: { children: ReactNode }) {
   const { loggedIn } = useApp();
@@ -47,10 +49,16 @@ function Shell() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppProvider>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
-    </AppProvider>
+    <BrowserRouter>
+      {location.pathname.startsWith('/rider') ? (
+        <Suspense>
+          <Rider />
+        </Suspense>
+      ) : (
+        <AppProvider>
+          <Shell />
+        </AppProvider>
+      )}
+    </BrowserRouter>
   </StrictMode>,
 );

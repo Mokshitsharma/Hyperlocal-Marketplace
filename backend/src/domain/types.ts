@@ -7,7 +7,7 @@ import type { addresses, customers, drivers, orders, products, stores } from '..
 export const ORDER_STATUSES = ['placed', 'store_confirmed', 'picked_up', 'on_the_way', 'delivered', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export type Role = 'customer' | 'store';
+export type Role = 'customer' | 'store' | 'rider';
 
 export interface OrderItem {
   product_id: string;

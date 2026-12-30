@@ -99,7 +99,7 @@ export async function seed() {
     );
 
     await tx.insert(schema.drivers).values(
-      DRIVERS.map(([name, phone, vehicle, lat, lng], i) => ({ external_id: `demo-${i + 1}`, name, phone, vehicle, geo_lat: lat, geo_lng: lng })),
+      DRIVERS.map(([name, phone, vehicle, lat, lng], i) => ({ external_id: `demo-${i + 1}`, name, phone, vehicle, geo_lat: lat, geo_lng: lng, app_access: true })),
     );
 
     const [customer] = await tx.insert(schema.customers).values({ name: 'Demo Customer', phone: '9876543210' }).returning();

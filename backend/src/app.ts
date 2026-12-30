@@ -10,6 +10,7 @@ import { customerRouter } from './routes/customer.js';
 import { driverRouter } from './routes/driver.js';
 import { opsRouter } from './routes/ops.js';
 import { paymentsRouter } from './routes/payments.js';
+import { riderRouter } from './routes/rider.js';
 import { storeRouter } from './routes/store.js';
 import { countNeedingReview, OrderError } from './services/orders.js';
 import { OtpError } from './services/otp.js';
@@ -51,6 +52,7 @@ export function createApp() {
   app.use('/api', catalogRouter);
   app.use('/api/store', storeRouter);
   app.use('/api/ops', opsRouter);
+  app.use('/api/rider', riderRouter);
   app.use('/api', customerRouter); // /api/me, /api/checkout, /api/orders — mounted last: its auth guard covers everything it sees
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

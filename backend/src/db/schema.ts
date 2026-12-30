@@ -85,6 +85,9 @@ export const drivers = pgTable('drivers', {
   geo_lng: doublePrecision('geo_lng').notNull(),
   location_updated_at: ts('location_updated_at'),
   current_order_type: text('current_order_type', { enum: ['logistics', 'marketplace', 'idle'] }).notNull().default('idle'),
+  /** May log in to the rider app (DISPATCH_MODE=riders). */
+  app_access: boolean('app_access').notNull().default(false),
+  is_online: boolean('is_online').notNull().default(false),
 });
 
 export const ORDER_STATUS_VALUES = ['placed', 'store_confirmed', 'picked_up', 'on_the_way', 'delivered', 'cancelled'] as const;
