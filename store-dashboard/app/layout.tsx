@@ -1,9 +1,17 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Local Marketplace for shops',
   description: 'Manage listings and incoming orders for your shop on Local Marketplace.',
+};
+
+// viewport-fit=cover lets the ink header run under the notch; globals.css pads with safe-area insets.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#1e2656',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

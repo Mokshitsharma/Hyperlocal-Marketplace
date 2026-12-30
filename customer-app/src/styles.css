@@ -28,10 +28,15 @@
   --r-md: 12px;
   --r-sm: 8px;
   --nav-h: 64px;
+  /* Notch / status bar and home-indicator insets (0 on devices without them). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-total: calc(var(--nav-h) + var(--safe-bottom));
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { background: #e4e6ef; }
 body {
   font: 400 16px/1.5 var(--body);
   color: var(--ink);
@@ -60,20 +65,20 @@ button { cursor: pointer; }
   position: relative;
   box-shadow: 0 0 0 1px var(--line);
 }
-.page { padding: 0 16px 120px; }
-.app.has-nav .page { padding-bottom: calc(var(--nav-h) + 96px); }
+.page { padding: 0 16px calc(120px + var(--safe-bottom)); }
+.app.has-nav .page { padding-bottom: calc(var(--nav-total) + 96px); }
 
 .topbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 56px;
+  min-height: calc(56px + var(--safe-top));
   position: sticky;
   top: 0;
   z-index: 5;
   background: var(--canvas);
   margin: 0 -16px 8px;
-  padding: 0 16px;
+  padding: var(--safe-top) 16px 0;
 }
 .topbar h1 { font-size: 1.25rem; }
 .iconbtn {
@@ -90,21 +95,33 @@ button { cursor: pointer; }
   transform: translateX(-50%);
   width: 100%;
   max-width: 480px;
-  height: var(--nav-h);
+  /* The bar grows by the home-indicator inset instead of being squeezed by it. */
+  height: var(--nav-total);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  background: var(--surface);
+  background: rgb(255 255 255 / 0.94);
+  backdrop-filter: saturate(1.4) blur(12px);
   border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 16px rgb(30 38 86 / 0.05);
   z-index: 10;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 8px var(--safe-bottom);
 }
 .bottomnav a {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font-size: 0.75rem; color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 0.75rem; font-weight: 500; line-height: 1; color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
 }
-.bottomnav .ico { font-size: 1.3rem; line-height: 1; }
+.bottomnav .ico {
+  display: grid; place-items: center;
+  width: 56px; height: 30px; border-radius: 999px;
+  transition: background-color 0.15s, color 0.15s;
+}
+.bottomnav a:active .ico { background: var(--canvas); }
 .bottomnav a.active { color: var(--ink); font-weight: 600; }
-.bottomnav a.active .ico { color: var(--leaf); }
+.bottomnav a.active .ico { background: var(--leaf-soft); color: var(--leaf); }
+.bottomnav a.active svg { stroke-width: 2.3; }
+.bottomnav a:focus-visible { outline: none; }
+.bottomnav a:focus-visible .ico { outline: 3px solid var(--marigold); outline-offset: 1px; }
 
 /* ---------- home ---------- */
 
@@ -112,16 +129,17 @@ button { cursor: pointer; }
   background: var(--ink);
   color: #fff;
   margin: 0 -16px;
-  padding: 14px 16px 18px;
+  padding: calc(14px + var(--safe-top)) 16px 18px;
   display: grid;
   gap: 12px;
   position: sticky;
   top: 0;
   z-index: 5;
 }
-.locbar { display: flex; align-items: center; gap: 12px; }
+.locbar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.locbar > span { min-width: 0; }
 .locbar b { font-family: var(--display); font-size: 1.15rem; display: block; }
-.locbar small { color: #c9cce0; display: block; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70vw; }
+.locbar small { color: #c9cce0; display: block; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .searchbar {
   display: flex; gap: 10px; align-items: center;
   background: #fff; color: var(--muted);
@@ -266,7 +284,9 @@ button { cursor: pointer; }
 
 /* ---------- product page ---------- */
 
-.product-page .topbar { position: absolute; background: none; margin: 0; padding: 8px 16px; z-index: 6; left: 0; }
+.product-page { padding-bottom: calc(84px + 76px + 24px + var(--safe-bottom)); }
+.product-page .topbar { position: absolute; background: none; margin: 0; padding: calc(8px + var(--safe-top)) 16px 8px; z-index: 6; left: 0; }
+.product-page .art-lg { padding-top: var(--safe-top); }
 .pd-body { background: var(--surface); margin: -18px -16px 0; border-radius: 20px 20px 0 0; position: relative; padding: 20px 16px; display: grid; gap: 6px; justify-items: start; }
 .pd-body h1 { font-size: 1.6rem; }
 .pd-price { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
@@ -280,12 +300,12 @@ button { cursor: pointer; }
 .pd-cta {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
   width: 100%; max-width: 480px;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  padding: 12px 16px calc(12px + var(--safe-bottom));
   background: var(--surface);
   border-top: 1px solid var(--line);
   z-index: 8;
 }
-.product-page ~ .cartbar { bottom: 84px; }
+.product-page ~ .cartbar { bottom: calc(86px + var(--safe-bottom)); }
 .store-head { display: grid; gap: 8px; justify-items: start; margin-bottom: 16px; }
 
 /* ---------- cart ---------- */
@@ -293,7 +313,7 @@ button { cursor: pointer; }
 .cartbar {
   position: fixed;
   left: 50%; transform: translateX(-50%);
-  bottom: 12px;
+  bottom: calc(12px + var(--safe-bottom));
   width: calc(100% - 24px); max-width: 456px;
   border: 0;
   border-radius: var(--r-md);
@@ -304,7 +324,7 @@ button { cursor: pointer; }
   z-index: 9;
   box-shadow: 0 8px 24px rgb(15 138 79 / 0.3);
 }
-.app.has-nav .cartbar { bottom: calc(var(--nav-h) + 10px); }
+.app.has-nav .cartbar { bottom: calc(var(--nav-total) + 10px); }
 .cartbar small { display: block; opacity: 0.85; font-size: 0.8rem; }
 .cartbar-cta { font-family: var(--display); font-weight: 700; }
 
@@ -313,7 +333,7 @@ button { cursor: pointer; }
   width: 100%; max-width: 480px; max-height: 88dvh; overflow: auto;
   background: var(--surface);
   border-radius: 22px 22px 0 0;
-  padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
+  padding: 8px 16px calc(20px + var(--safe-bottom));
   animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .sheet-grip { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 4px auto 12px; }
@@ -381,7 +401,7 @@ button { cursor: pointer; }
 .radio-card input { accent-color: var(--leaf); width: 18px; height: 18px; }
 .radio-card small, .addr-row small { display: block; color: var(--muted); }
 .demo-note { background: var(--marigold-soft); border-radius: var(--r-sm); padding: 8px 12px; font-size: 0.875rem; margin-top: 8px; }
-.sticky-cta { position: sticky; bottom: 0; background: var(--canvas); padding: 4px 0 16px; }
+.sticky-cta { position: sticky; bottom: 0; background: var(--canvas); margin: 0 -16px; padding: 4px 16px calc(16px + var(--safe-bottom)); }
 
 .addr-form { display: grid; gap: 12px; margin-top: 8px; }
 .addr-form label { display: grid; gap: 4px; font-size: 0.9rem; font-weight: 500; }
@@ -399,8 +419,8 @@ button { cursor: pointer; }
 
 /* ---------- login ---------- */
 
-.login { min-height: 100dvh; display: flex; flex-direction: column; padding: 0 16px 24px; gap: 16px; }
-.login-brand { background: var(--ink); color: #fff; margin: 0 -16px; padding: 56px 20px 40px; }
+.login { min-height: 100dvh; display: flex; flex-direction: column; padding: 0 16px calc(24px + var(--safe-bottom)); gap: 16px; }
+.login-brand { background: var(--ink); color: #fff; margin: 0 -16px; padding: calc(56px + var(--safe-top)) 20px 40px; }
 .logo { font-family: var(--display); font-weight: 800; font-size: 2.2rem; letter-spacing: -0.03em; }
 .logo em { font-style: normal; color: var(--marigold); }
 .login-brand p { color: #c9cce0; margin-top: 8px; max-width: 30ch; font-size: 1.05rem; }
@@ -465,7 +485,7 @@ button { cursor: pointer; }
 .empty p { color: var(--muted); max-width: 32ch; }
 .empty .cta { max-width: 240px; }
 
-.search-head { position: sticky; top: 0; z-index: 5; background: var(--canvas); margin: 0 -16px; padding: 12px 16px 0; }
+.search-head { position: sticky; top: 0; z-index: 5; background: var(--canvas); margin: 0 -16px; padding: calc(12px + var(--safe-top)) 16px 0; }
 .search-head input { width: 100%; border: 1.5px solid var(--ink); border-radius: var(--r-md); padding: 12px 14px; background: var(--surface); font-size: 1rem; }
 
 .block.alert { background: var(--marigold-soft); border: 1.5px solid #f1dfa9; }
@@ -486,3 +506,5 @@ button { cursor: pointer; }
 .rider-card form { display: grid; gap: 8px; }
 .rider-card form input { min-height: 48px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: var(--r-md); font: inherit; }
 .rider-foot { border-top: 1px dashed var(--line); padding-top: 12px; }
+/* The pay button is the last thing on checkout, so no extra space under it. */
+.page.checkout { padding-bottom: 0; }

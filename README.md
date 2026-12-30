@@ -10,8 +10,8 @@
 </div>
 
 <!-- headline -->
-- **56 of 56** backend tests pass
-- Customer app and store dashboard, with simulated riders and live tracking
+- One order, four apps: customer, shop, rider and ops, all updating live
+- **65 of 65** backend tests pass, including two riders accepting the same job at the same moment
 
 [**Research notes**](docs/RESEARCH_NOTES.md)
 <!-- /headline -->
@@ -26,18 +26,19 @@ apps instead.
 
 - Customer app: browse shops, cart, cash on delivery, UPI or card, live delivery map
 - Store dashboard: incoming orders with a 2-minute countdown and a chime
-- Simulated riders with live tracking
-- MVP build: 56/56 backend tests pass
+- Rider app: go online, accept jobs nearby, navigate, collect cash, with live GPS for the customer
+- Ops panel: solve stuck orders, verify shops, add and block riders
+- Never oversells stock, never gives one job to two riders, and picks up running deliveries after a restart
 
 <!-- body -->
-A hyperlocal B2C marketplace. Customers order items from Indore's local shops, and a partner delivery fleet delivers them in about 30 minutes. Built from `local-marketplace-plan.md`.
+A hyperlocal B2C marketplace. Customers order items from Indore's local shops, and a partner delivery fleet delivers them in about 30 minutes.
 
-> **MVP / test build.** Three switches are on by default outside production. `AUTH_DEMO_MODE` makes every login use OTP **1234** with no SMS. `PAYMENTS_DEMO_MODE` means nothing is charged. `DEMO_MODE` uses simulated riders. The real integrations for all three are written and tested, but they're switched off. See [Integrations](#integrations).
+> Out of the box everything runs locally without any accounts: OTP **1234**, payments that charge nothing and simulated riders. Each one is a switch. See [Integrations](#integrations).
 
 ```
 /backend          Node + Express + Socket.io API, PostgreSQL via Drizzle ORM (TypeScript)
-/customer-app     Mobile-first responsive web app, React + Vite (TypeScript)
-/store-dashboard  Shop owner dashboard, Next.js (TypeScript)
+/customer-app     Mobile-first web app for customers, and the rider app at /rider, React + Vite (TypeScript)
+/store-dashboard  Shop owner dashboard, and the ops panel at /ops, Next.js (TypeScript)
 ```
 
 ## Run it
@@ -63,12 +64,14 @@ In development, migrations run automatically at startup and the demo data is see
 |---|---|---|
 | Customer app | http://localhost:5180 | `9876543210` + OTP `1234` (any valid number works) |
 | Store dashboard | http://localhost:3000 | `9000000001`–`9000000005` + OTP `1234` |
+| Rider app | http://localhost:5180/rider | `9111000001`–`9111000005` + OTP `1234`, with `DISPATCH_MODE=riders` |
+| Ops panel | http://localhost:3000/ops | the `OPS_API_KEY` you set in `backend/.env` |
 | API health | http://localhost:4000/api/health | — |
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | All three apps with hot reload |
-| `npm test` | 56 backend tests against in-memory Postgres (production settings, state machine, checkout/payments, dispatch retry/escalation, restart recovery, OTP, webhooks) |
+| `npm test` | 65 backend tests against in-memory Postgres (rider app, ops, production settings, state machine, checkout/payments, dispatch retry/escalation, restart recovery, OTP, webhooks) |
 | `npm run seed` | Wipe and reseed demo data (5 shops, 29 products, 5 riders, demo customer) |
 | `npm run db:migrate -w backend` | Apply migrations (production deploy step) |
 | `npm run db:generate -w backend` | Create a new migration after editing `backend/src/db/schema.ts` |
@@ -79,7 +82,8 @@ In development, migrations run automatically at startup and the demo data is see
 2. Add cushion covers and a diya set, then check out. **Cash on delivery** creates the order immediately. **UPI/Card** go through a simulated payment first.
 3. On the dashboard, the order arrives with a 2-minute countdown and a chime. **Accept** it, then **Mark ready for pickup**.
 4. A simulated rider accepts, rides to the shop, picks up and delivers, and the customer sees it live on the map. Dashboard earnings update after delivery.
-5. Failure paths to try:
+5. To deliver it yourself, set `DISPATCH_MODE=riders`, restart the backend, open the rider app on a phone and go online. New jobs from shops within 8 km appear there.
+6. Failure paths to try:
    - **Reject** an order: stock is restored and the payment refunded.
    - Ignore an order: it auto-cancels after 2 minutes.
    - Accept several orders at once: after 5 riders are busy, orders go "Still looking for a rider", and the customer can cancel for a refund.
@@ -109,6 +113,12 @@ A checkout reserves stock atomically (`stock_qty >= qty` in the `UPDATE`, so the
 
 After the store accepts, a rider is requested with `order_type = marketplace`. If nobody accepts within `DISPATCH_WINDOW_SECONDS` (180) the request is retried. After `DISPATCH_MAX_ATTEMPTS` (3) the order is **escalated**: the customer is told and offered a cancel-and-refund, the store and ops are alerted, and retries continue. If a rider declines, the request is re-sent. If a rider goes offline **before** pickup, the order is re-dispatched. If they go offline **after** pickup, the order is flagged for ops, because the goods are with the rider.
 
+### Our own riders (`DISPATCH_MODE=riders`)
+
+Instead of an outside fleet, a confirmed order becomes an open job for every online rider within `RIDER_RADIUS_KM` (8) of the shop. The first to accept gets it: the order and the rider are claimed in one transaction with conditional updates, so two riders can never hold one job and one rider can never hold two. A rider sees the shop, the area and the cash to collect before accepting; the customer's name, phone and exact address only after. A job can be given back until pickup, and then the search starts again. A problem after pickup goes to the ops panel.
+
+The rider app is a web app, so it sends the position while it is open; it keeps the screen on to do so.
+
 ### Restart recovery and stuck orders (`services/recovery.ts`)
 
 At startup, every in-flight order (`store_confirmed`, `picked_up`, `on_the_way`) is reconciled using `last_status_update_at`:
@@ -119,30 +129,25 @@ At startup, every in-flight order (`store_confirmed`, `picked_up`, `on_the_way`)
 
 A startup warning lists what was resumed, re-dispatched or flagged. A watchdog repeats the stuck check every minute while the server runs. `GET /api/health` returns 503 if the database is down, and reports integration modes, the count of orders needing review, and the startup recovery report.
 
-### Ops API (until there's an admin panel)
+### Ops panel and API
 
-Set `OPS_API_KEY` (and optionally `OPS_WEBHOOK_URL` for Slack/Discord alerts), then call with the header `x-ops-key`:
+Set `OPS_API_KEY` (and optionally `OPS_WEBHOOK_URL` for Slack/Discord alerts), then open `/ops` on the store dashboard. New shops stay hidden from customers until they are verified there. The same actions are available with the header `x-ops-key`:
 
 - `GET /api/ops/orders/review`: orders flagged `needs_review` or with rider search escalated
 - `POST /api/ops/orders/:id/resolve` with `{ "action": "cancel" | "mark_delivered" | "redispatch" | "clear_flag", "note": "…" }`
+- `GET /api/ops/summary`: today's numbers
+- `GET|POST /api/ops/stores`, `PATCH /api/ops/stores/:id`: add, verify, suspend, set commission
+- `GET|POST /api/ops/riders`, `PATCH /api/ops/riders/:id`: add, block, allow
 
 ## Integrations
 
-| Switch (default outside prod) | When on | When off (real) | Status |
-|---|---|---|---|
-| `DEMO_MODE` | Simulated riders | `FleetDispatchService` → fleet dispatch HTTP API + signed webhooks at `/api/driver/webhook` | Interface and flow final; **HTTP details are assumptions**. See the open questions (Q1–Q8) at the top of `services/dispatch/fleet.ts` |
-| `PAYMENTS_DEMO_MODE` | Payments succeed instantly, nothing charged | Razorpay Orders + Checkout; capture, refunds, webhooks at `/api/payments/webhook` | Implemented and tested against a fake Razorpay, **not yet run against a Razorpay test account**. Parked for the MVP |
-| `AUTH_DEMO_MODE` | OTP is always `1234` | 6-digit OTP sent via MSG91, stored hashed, 5-minute expiry, 5 tries, 30 s resend cooldown, 5 per hour | Implemented and tested against a fake MSG91; needs a DLT-approved template |
+| Switch (default outside prod) | When on | When off |
+|---|---|---|
+| `DEMO_MODE` | Simulated riders | An outside fleet through its HTTP API and signed webhooks at `/api/driver/webhook`; or set `DISPATCH_MODE=riders` for your own riders |
+| `PAYMENTS_DEMO_MODE` | Payments succeed at once, nothing charged | Razorpay Orders + Checkout; capture, refunds and signed webhooks at `/api/payments/webhook` |
+| `AUTH_DEMO_MODE` | OTP is always `1234` | 6-digit OTP sent via MSG91, stored hashed, 5-minute expiry, 5 tries, 30 s resend cooldown, 5 per hour |
 
 With `NODE_ENV=production` all three switches default **off**. The server refuses to start in production if `AUTH_DEMO_MODE` is on, if `JWT_SECRET` is empty, a published default or shorter than 32 characters, or if any real integration is missing its keys.
-
-### Still to do before a real pilot
-
-- Answer the fleet API questions (Q1–Q8 in `services/dispatch/fleet.ts`) and adjust `FleetDispatchService` and the webhook schema in `routes/driver.ts`.
-- When online payment is back in scope: run a Razorpay test-mode checkout end to end and register the webhook.
-- The tracking map is a schematic, and addresses snap to a fixed list of Indore areas (`domain/catalog.ts`). Swap in Google Maps/Places.
-- There's no admin panel yet, so shop onboarding means inserting into `stores` (or editing the seed). Use the ops API for flagged orders.
-- Push notifications (FCM) for customers with the app closed.
 
 ## Tech stack
 

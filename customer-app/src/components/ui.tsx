@@ -99,18 +99,30 @@ export function SlaStamp({ minutes = 30 }: { minutes?: number }) {
 
 // ---------- chrome ----------
 
+// Stroke icons drawn on one 24px grid so every tab has the same weight and size.
+const NAV_ICONS: Record<string, React.ReactNode> = {
+  home: <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></>,
+  orders: <><path d="M6 4h12a1 1 0 0 1 1 1v15l-3-2-2.5 2L12 18l-1.5 2L8 18l-3 2V5a1 1 0 0 1 1-1z" /><path d="M9 9h6M9 13h4" /></>,
+  profile: <><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></>,
+};
+
 export function BottomNav() {
   const tabs = [
-    { to: '/', label: 'Home', icon: '⌂' },
-    { to: '/search', label: 'Search', icon: '⌕' },
-    { to: '/orders', label: 'Orders', icon: '☰' },
-    { to: '/profile', label: 'Profile', icon: '◉' },
+    { to: '/', label: 'Home', icon: 'home' },
+    { to: '/search', label: 'Search', icon: 'search' },
+    { to: '/orders', label: 'Orders', icon: 'orders' },
+    { to: '/profile', label: 'Profile', icon: 'profile' },
   ];
   return (
     <nav className="bottomnav" aria-label="Main">
       {tabs.map((t) => (
         <NavLink key={t.to} to={t.to} end={t.to === '/'}>
-          <span aria-hidden className="ico">{t.icon}</span>
+          <span className="ico" aria-hidden>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              {NAV_ICONS[t.icon]}
+            </svg>
+          </span>
           {t.label}
         </NavLink>
       ))}

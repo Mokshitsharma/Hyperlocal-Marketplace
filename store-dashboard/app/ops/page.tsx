@@ -127,10 +127,13 @@ export default function OpsPage() {
   return (
     <div className="dash">
       <header className="dash-head">
-        <span className="logo small">Local <em>Marketplace</em></span>
-        <span className="signboard">Ops</span>
-        <nav />
-        <button className="btn link" onClick={() => { sessionStorage.removeItem(KEY); setKey(''); setData(null); }}>Log out</button>
+        <div className="head-shop">
+          <span className="logo small">Local <em>Marketplace</em></span>
+          <span className="signboard">Ops</span>
+        </div>
+        <div className="head-actions">
+          <button className="btn link" onClick={() => { sessionStorage.removeItem(KEY); setKey(''); setData(null); }}>Log out</button>
+        </div>
       </header>
       <main className="dash-main ops">
         {error && <p className="banner-error error" role="alert">{error}</p>}

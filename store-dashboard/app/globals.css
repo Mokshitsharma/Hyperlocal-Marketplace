@@ -15,6 +15,11 @@
   --chili-soft: #fbe7e5;
   --display: 'Bricolage Grotesque', system-ui, sans-serif;
   --body: 'Hind', system-ui, sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --tabbar-h: 60px;
 }
 
 * { box-sizing: border-box; }
@@ -40,7 +45,7 @@ button { cursor: pointer; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px;
 }
 
-.btn { border: 0; border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; }
+.btn { border: 0; border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; white-space: nowrap; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.primary { background: var(--leaf); color: #fff; font-family: var(--display); }
 .btn.ghost { background: var(--surface); border: 1.5px solid var(--line); }
@@ -50,7 +55,7 @@ button { cursor: pointer; }
 /* ---------- login ---------- */
 
 .login { min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; }
-.login-side { background: var(--ink); color: #fff; padding: 56px 48px; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+.login-side { background: var(--ink); color: #fff; padding: calc(56px + var(--safe-top)) 48px 56px; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
 .login-side h1 { font-size: clamp(2rem, 4vw, 3.2rem); max-width: 14ch; font-weight: 800; }
 .login-side p { color: #c9cce0; max-width: 40ch; font-size: 1.1rem; }
 .login-form { padding: 56px 48px; display: flex; flex-direction: column; justify-content: center; gap: 16px; max-width: 480px; }
@@ -66,8 +71,8 @@ input.otp { border: 1.5px solid var(--line); border-radius: 10px; background: va
 .demo-list button { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px 8px; margin-right: 8px; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   .login { grid-template-columns: 1fr; }
-  .login-side { padding: 40px 20px; }
-  .login-form { padding: 24px 20px 40px; }
+  .login-side { padding: calc(40px + var(--safe-top)) 20px 40px; }
+  .login-form { padding: 24px 20px calc(40px + var(--safe-bottom)); }
 }
 
 /* ---------- shell ---------- */
@@ -75,21 +80,64 @@ input.otp { border: 1.5px solid var(--line); border-radius: 10px; background: va
 .dash-head {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
   background: var(--ink); color: #fff;
-  padding: 12px 24px;
+  padding: calc(12px + var(--safe-top)) calc(24px + var(--safe-right)) 12px calc(24px + var(--safe-left));
   position: sticky; top: 0; z-index: 10;
 }
 .dash-head nav { display: flex; gap: 4px; margin-left: 12px; flex: 1; }
-.dash-head nav a { padding: 8px 14px; border-radius: 8px; color: #c9cce0; font-weight: 500; }
-.dash-head nav a.on { background: rgb(255 255 255 / 0.12); color: #fff; }
+.dash-head nav a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; color: #c9cce0; font-weight: 500; transition: background-color 0.15s, color 0.15s; }
+.dash-head nav a:hover { color: #fff; background: rgb(255 255 255 / 0.06); }
+.dash-head nav a.on { background: rgb(255 255 255 / 0.12); color: #fff; box-shadow: inset 0 -2px 0 var(--marigold); }
+.dash-head nav svg { flex: none; }
+.head-shop { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.head-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.dash-head .logo { white-space: nowrap; }
+/* Tablet: shop and actions on the first row, the section tabs on their own row. */
+@media (min-width: 761px) and (max-width: 1080px) {
+  .dash-head { row-gap: 8px; padding-bottom: 0; }
+  .dash-head nav { order: 5; flex-basis: 100%; margin-left: -14px; }
+  .dash-head nav a { border-radius: 8px 8px 0 0; padding-bottom: 10px; }
+}
 .dash-head .btn.link { color: #c9cce0; }
 .open-toggle { display: inline-flex; align-items: center; gap: 8px; border: 1.5px solid rgb(255 255 255 / 0.3); background: none; color: #fff; border-radius: 999px; padding: 6px 14px 6px 6px; font-weight: 600; }
 .open-toggle .knob { width: 18px; height: 18px; border-radius: 50%; background: var(--chili); }
 .open-toggle.is-open .knob { background: #3ddc84; }
 .dash-main { max-width: 1240px; margin: 0 auto; padding: 24px; }
 @media (max-width: 760px) {
-  .dash-head { padding: 12px 16px; gap: 10px; }
-  .dash-head nav { order: 5; flex-basis: 100%; margin-left: 0; }
-  .dash-main { padding: 16px; }
+  /* Phone: a compact header that scrolls away, and the sections move to a
+     bottom tab bar within thumb reach, the same pattern as the customer app. */
+  .dash-head {
+    position: static;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px;
+    grid-template-areas: 'logo logout' 'shop toggle';
+    padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 14px calc(16px + var(--safe-left));
+  }
+  .head-shop, .head-actions { display: contents; }
+  .dash-head .logo { grid-area: logo; align-self: center; }
+  .dash-head .signboard { grid-area: shop; justify-self: start; align-self: center; max-width: 100%; }
+  .dash-head .open-toggle { grid-area: toggle; }
+  .dash-head .btn.link { grid-area: logout; justify-self: end; }
+  .open-toggle { padding: 5px 12px 5px 5px; font-size: 0.9rem; }
+  .dash-head nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    margin: 0; gap: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    height: calc(var(--tabbar-h) + var(--safe-bottom));
+    padding: 0 calc(8px + var(--safe-right)) var(--safe-bottom) calc(8px + var(--safe-left));
+    background: rgb(255 255 255 / 0.95); backdrop-filter: saturate(1.4) blur(12px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 16px rgb(30 38 86 / 0.06);
+  }
+  .dash-head nav a {
+    flex-direction: column; justify-content: center; gap: 3px;
+    padding: 0; border-radius: 0; background: none;
+    color: var(--muted); font-size: 0.75rem; line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dash-head nav a:hover { background: none; color: var(--muted); }
+  .dash-head nav a .ico { display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px; }
+  .dash-head nav a.on, .dash-head nav a.on:hover { background: none; box-shadow: none; color: var(--ink); font-weight: 600; }
+  .dash-head nav a.on .ico { background: var(--leaf-soft); color: var(--leaf); }
+  .dash-main { padding: 16px calc(16px + var(--safe-right)) calc(var(--tabbar-h) + var(--safe-bottom) + 24px) calc(16px + var(--safe-left)); }
 }
 
 /* ---------- orders ---------- */
@@ -146,7 +194,7 @@ tr:last-child td { border-bottom: 0; }
 /* ---------- products ---------- */
 
 .toolbar { display: flex; gap: 12px; margin-bottom: 8px; }
-.toolbar input { flex: 1; max-width: 360px; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
+.toolbar input { flex: 1; min-width: 0; max-width: 360px; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
 .ptable td small { display: block; color: var(--muted); }
 .ptable s { color: var(--muted); font-size: 0.85rem; }
 .ptable tr.inactive td:first-child { opacity: 0.5; }
@@ -165,7 +213,7 @@ tr:last-child td { border-bottom: 0; }
   .ptable td:first-child { grid-column: 1 / -1; }
 }
 
-.modal-backdrop { position: fixed; inset: 0; background: rgb(20 24 50 / 0.5); display: grid; place-items: center; padding: 16px; z-index: 30; }
+.modal-backdrop { position: fixed; inset: 0; background: rgb(20 24 50 / 0.5); display: grid; place-items: center; padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom)); z-index: 30; }
 .modal { background: var(--surface); border-radius: 18px; padding: 24px; width: 100%; max-width: 540px; max-height: 92dvh; overflow: auto; display: grid; gap: 12px; }
 .modal label { display: grid; gap: 4px; font-weight: 500; font-size: 0.95rem; }
 .modal input:not([type='checkbox']), .modal select, .modal textarea { border: 1.5px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); width: 100%; }
